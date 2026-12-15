@@ -1,5 +1,4 @@
 import { useSortable } from "@dnd-kit/react/sortable";
-import { useReducedMotion } from "motion/react";
 
 import {
   TodoTaskItem,
@@ -16,8 +15,8 @@ type SortableTodoTaskItemProps = TodoTaskItemProps & {
   animateIdleReorder?: boolean;
 };
 
-// Matches the previous Motion layout tween (200ms easeOut). dnd-kit animates
-// the `translate` property, so it never fights other transforms on the row.
+// dnd-kit checks reduced motion on each reorder and animates translate
+// independently of the virtualizer's transform.
 const todoReorderTransition = { duration: 200, easing: "ease-out" };
 
 export function SortableTodoTaskItem({
@@ -30,7 +29,6 @@ export function SortableTodoTaskItem({
   onDeleteTodo,
 }: SortableTodoTaskItemProps) {
   const isOnline = useNetworkStore((state) => state.isOnline);
-  const reduceMotion = useReducedMotion();
   const canReorder = isOnline && isReorderEnabled && !isOptimisticTodo(todo);
   const { ref, handleRef } = useSortable({
     id: todo._id,
@@ -38,9 +36,7 @@ export function SortableTodoTaskItem({
     group,
     type: "todo",
     accept: "todo",
-    transition: reduceMotion
-      ? null
-      : { ...todoReorderTransition, idle: animateIdleReorder },
+    transition: { ...todoReorderTransition, idle: animateIdleReorder },
     data: {
       type: "todo",
       todoId: todo._id,

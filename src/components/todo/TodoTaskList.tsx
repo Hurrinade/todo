@@ -1,7 +1,8 @@
+import { prefersReducedMotion } from "@dnd-kit/dom/utilities";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ClipboardList } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 
 import { SortableTodoTaskItem } from "@/components/todo/SortableTodoTaskItem";
@@ -15,6 +16,12 @@ import type { TodoListItem, TodoTaskListProps, TodoVirtualRow } from "@/types";
 import { todoDragSensors } from "@/utils";
 
 const LOAD_MORE_THRESHOLD = 8;
+
+type FinishingRow = {
+  todo: TodoListItem;
+  top: number;
+  firstCompletion: boolean;
+};
 
 export function TodoTaskList(props: TodoTaskListProps) {
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
@@ -66,13 +73,9 @@ function TodoVirtualTaskRows({
   const t = useT();
   const [draggedTodo, setDraggedTodo] = useState<TodoListItem | null>(null);
   const orderedOpenTodos = dragOrder ?? openTodos;
-  const reduceMotion = useReducedMotion();
-  // The optimistic write removes the open row immediately. Keep its checkmark
-  // visible briefly without delaying the write or changing virtual row indexes.
-  const [finishing, setFinishing] = useState<{
-    todo: TodoListItem;
-    top: number;
-  } | null>(null);
+  // The optimistic write removes a row immediately. Each checkmark finishes
+  // independently, even when several tasks are checked in quick succession.
+  const [finishing, setFinishing] = useState<FinishingRow[]>([]);
 
   const rows = useMemo<TodoVirtualRow[]>(() => {
     const nextRows: TodoVirtualRow[] = orderedOpenTodos.map((todo) => ({
@@ -136,12 +139,34 @@ function TodoVirtualTaskRows({
   });
   const virtualRows = virtualizer.getVirtualItems();
 
+  function complete(todo: TodoListItem, key: string, start: number) {
+    if (!prefersReducedMotion(window)) {
+      // A previous completion may still be sliding this row into place.
+      const element = virtualizer.elementsCache.get(key);
+      const top = element?.parentElement
+        ? element.getBoundingClientRect().top -
+          element.parentElement.getBoundingClientRect().top
+        : start;
+      const snapshot = {
+        todo: { ...todo, isCompleted: true },
+        top,
+        firstCompletion: completedTodoCount === 0,
+      };
+      setFinishing((current) => [
+        ...current.filter((item) => item.todo._id !== todo._id),
+        snapshot,
+      ]);
+    }
+    onToggleTodo(todo._id);
+  }
+
   return (
     <DragDropProvider
       sensors={todoDragSensors}
       onDragStart={(event) => {
         const sourceId = event.operation.source?.id;
 
+        setFinishing([]);
         setDragOrder(openTodos);
         setDraggedTodo(
           orderedOpenTodos.find((todo) => todo._id === sourceId) ?? null,
@@ -218,32 +243,46 @@ function TodoVirtualTaskRows({
         className="relative w-full"
         style={{ height: virtualizer.getTotalSize() }}
       >
-        {finishing && (
+        {finishing.map((item) => (
           <motion.div
-            key={finishing.todo._id}
+            key={item.todo._id}
             inert
             className="pointer-events-none absolute left-0 z-10 w-full"
-            style={{ top: finishing.top }}
+            style={{ top: item.top }}
             animate={{ opacity: [1, 1, 0, 0] }}
-            transition={{ duration: 0.3, times: [0, 0.33, 0.6, 1] }}
+            transition={{
+              duration: 0.3,
+              times: [0, 0.33, 0.6, 1],
+              ease: "linear",
+            }}
             onAnimationComplete={() => {
-              setFinishing(null);
+              setFinishing((current) =>
+                current.filter((entry) => entry !== item),
+              );
             }}
           >
             <TodoTaskItem
-              todo={finishing.todo}
+              todo={item.todo}
               onToggleTodo={onToggleTodo}
               onDeleteTodo={onDeleteTodo}
               isReorderEnabled
             />
           </motion.div>
-        )}
+        ))}
         {virtualRows.map((virtualRow) => {
           const row = rows[virtualRow.index];
 
           if (!row) {
             return null;
           }
+
+          // Newly mounted rows have no previous position to slide from.
+          // Reserve their space until the outgoing rows have cleared it.
+          const waiting = finishing.some((item) =>
+            row.type === "completed-header"
+              ? item.firstCompletion
+              : row.type === "completed" && row.todo._id === item.todo._id,
+          );
 
           return (
             <div
@@ -252,8 +291,11 @@ function TodoVirtualTaskRows({
               data-index={virtualRow.index}
               className={cn(
                 "absolute top-0 left-0 w-full pb-1",
-                finishing &&
-                  !dragOrder &&
+                waiting && "invisible",
+                row.type === "open" &&
+                  row.todo._id === draggedTodo?._id &&
+                  "opacity-0",
+                finishing.length > 0 &&
                   "motion-safe:transition-transform motion-safe:delay-150 motion-safe:duration-150 motion-safe:ease-out",
               )}
               style={{ transform: `translateY(${virtualRow.start}px)` }}
@@ -264,14 +306,8 @@ function TodoVirtualTaskRows({
                   group="regular-list"
                   isReorderEnabled
                   todo={row.todo}
-                  onToggleTodo={(id) => {
-                    if (!reduceMotion) {
-                      setFinishing({
-                        todo: { ...row.todo, isCompleted: true },
-                        top: virtualRow.start,
-                      });
-                    }
-                    onToggleTodo(id);
+                  onToggleTodo={() => {
+                    complete(row.todo, row.key, virtualRow.start);
                   }}
                   onDeleteTodo={onDeleteTodo}
                 />
@@ -305,7 +341,7 @@ function TodoVirtualTaskRows({
 
       <DragOverlay dropAnimation={null}>
         {draggedTodo ? (
-          <div className="pointer-events-none w-full rounded-lg bg-background opacity-95 shadow-lg">
+          <div className="pointer-events-none w-full rounded-sm bg-card shadow-lg">
             <TodoTaskItem
               todo={draggedTodo}
               onToggleTodo={onToggleTodo}
