@@ -524,10 +524,14 @@ async function setTodoCompletedForUser(
 
   const now = Date.now();
 
+  // Section todos keep their place. Regular list todos move to the end of
+  // the other bucket.
   await ctx.db.patch(todo._id, {
     isCompleted: completed,
     completedAt: completed ? now : undefined,
-    order: await getLastOrder(ctx, { ...todo, isCompleted: completed }),
+    order: todo.sectionId
+      ? todo.order
+      : await getLastOrder(ctx, { ...todo, isCompleted: completed }),
     updatedAt: now,
   });
   await updateTodoListStats(ctx, todo.listId, {
@@ -561,7 +565,7 @@ async function removeTodoForUser(
   return todoId;
 }
 
-/** Moves a todo to slot `targetIndex` of its state bucket in the target section, or to its end. */
+/** Moves a todo to slot `targetIndex` of the target section, or to its end. */
 async function moveTodoForUser(
   ctx: MutationCtx,
   userId: string,

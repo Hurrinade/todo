@@ -10,8 +10,9 @@ import type { TodoItem, TodoListItem } from "@/types";
 // Optimistic updates for todo mutations. Each one mirrors what the matching
 // mutation in convex/mutations/todos.ts does, applied to whichever todo
 // queries are currently loaded. Convex rolls them back if the mutation fails.
-// Both list kinds share listOpen and listCompleted; sectioned todos carry a
-// sectionId, and ordering uses the same sparse helpers as the server.
+// Regular lists load listOpen and listCompleted. Sectioned lists load
+// listSectioned, where checked todos keep their place. Ordering uses the same
+// sparse helpers as the server.
 
 const OPTIMISTIC_TODO_ID_PREFIX = "optimistic:";
 
@@ -35,7 +36,7 @@ export function createTodoOptimistically(
     .getQuery(api.queries.todoSections.list, { listId })
     ?.find((section) => section.isDefault)?._id;
 
-  updateOpenTodos(localStore, listId, (todos) => {
+  updateOrderedTodos(localStore, listId, (todos) => {
     const firstTodo = todos.find((current) => current.sectionId === sectionId);
 
     return [
@@ -73,9 +74,14 @@ export function toggleTodoOptimistically(
   const completedAt = isCompleted ? now : undefined;
   const toggledTodo = { ...todo, isCompleted, completedAt, updatedAt: now };
 
-  // Completing moves the todo to the top of the newest-first completed pages.
-  // Unchecking puts it last among the open todos of its section or list.
-  if (isCompleted) {
+  // Section todos stay in place. In regular lists completing moves the todo
+  // to the top of the newest-first completed pages, and unchecking puts it
+  // last among the open todos.
+  if (todo.sectionId) {
+    updateSectionedTodos(localStore, todo.listId, (todos) =>
+      todos.map((current) => (current._id === todoId ? toggledTodo : current)),
+    );
+  } else if (isCompleted) {
     updateOpenTodos(localStore, todo.listId, (todos) =>
       todos.filter(({ _id }) => _id !== todoId),
     );
@@ -90,9 +96,7 @@ export function toggleTodoOptimistically(
       todos.filter(({ _id }) => _id !== todoId),
     );
     updateOpenTodos(localStore, todo.listId, (todos) => {
-      const lastTodo = todos.findLast(
-        ({ sectionId }) => sectionId === todo.sectionId,
-      );
+      const lastTodo = todos.at(-1);
 
       return [
         ...todos,
@@ -181,12 +185,11 @@ export function moveTodoOptimistically(
 ) {
   const todo = findLoadedTodo(localStore, todoId);
 
-  // The UI only moves open todos, which all live in listOpen.
-  if (!todo || todo.isCompleted) {
+  if (!todo) {
     return;
   }
 
-  updateOpenTodos(localStore, todo.listId, (todos) => {
+  updateSectionedTodos(localStore, todo.listId, (todos) => {
     const targetTodos = todos.filter(
       ({ _id, sectionId }) => sectionId === targetSectionId && _id !== todoId,
     );
@@ -222,6 +225,9 @@ function findLoadedTodo(
       .getAllQueries(api.queries.todos.listOpen)
       .map(({ value }) => value),
     ...localStore
+      .getAllQueries(api.queries.todos.listSectioned)
+      .map(({ value }) => value),
+    ...localStore
       .getAllQueries(api.queries.todos.listCompleted)
       .map(({ value }) => value?.page),
   ];
@@ -243,21 +249,55 @@ function updateListTodos(
   listId: TodoListItem["listId"],
   update: UpdateTodos,
 ) {
-  updateOpenTodos(localStore, listId, update);
+  updateOrderedTodos(localStore, listId, update);
   updateCompletedTodos(localStore, listId, update);
 }
 
-/** Keeps the server sort: ascending by order. */
+/** Updates whichever of listOpen and listSectioned is loaded for the list. */
+function updateOrderedTodos(
+  localStore: OptimisticLocalStore,
+  listId: TodoListItem["listId"],
+  update: UpdateTodos,
+) {
+  updateOpenTodos(localStore, listId, update);
+  updateSectionedTodos(localStore, listId, update);
+}
+
 function updateOpenTodos(
   localStore: OptimisticLocalStore,
   listId: TodoListItem["listId"],
   update: UpdateTodos,
 ) {
-  const todos = localStore.getQuery(api.queries.todos.listOpen, { listId });
+  updateSortedQuery(localStore, api.queries.todos.listOpen, listId, update);
+}
+
+function updateSectionedTodos(
+  localStore: OptimisticLocalStore,
+  listId: TodoListItem["listId"],
+  update: UpdateTodos,
+) {
+  updateSortedQuery(
+    localStore,
+    api.queries.todos.listSectioned,
+    listId,
+    update,
+  );
+}
+
+/** Keeps the server sort: ascending by order. */
+function updateSortedQuery(
+  localStore: OptimisticLocalStore,
+  query:
+    | typeof api.queries.todos.listOpen
+    | typeof api.queries.todos.listSectioned,
+  listId: TodoListItem["listId"],
+  update: UpdateTodos,
+) {
+  const todos = localStore.getQuery(query, { listId });
 
   if (todos) {
     localStore.setQuery(
-      api.queries.todos.listOpen,
+      query,
       { listId },
       update(todos).toSorted(
         (firstTodo, secondTodo) => firstTodo.order - secondTodo.order,

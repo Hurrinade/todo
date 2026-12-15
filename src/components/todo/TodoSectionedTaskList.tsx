@@ -8,15 +8,14 @@ import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { Accordion } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCompletedTodos, useT } from "@/hooks";
+import { useT } from "@/hooks";
 import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoSection } from "@/types";
 import { todoDragSensors } from "@/utils";
 
 type TodoSectionedTaskListProps = {
-  listId: TodoListItem["listId"];
   sections: TodoSection[];
-  /** Open todos, ascending by order. */
+  /** Open and checked todos, ascending by order. */
   todos: TodoListItem[];
   onCreateSection: (title: string) => Promise<void>;
   onRenameSection: (
@@ -49,10 +48,9 @@ type SectionDragData =
       sectionId: TodoSection["_id"];
     };
 
-// Open todos are draggable and live in local state during a drag. Completed
-// todos come from the shared paginated query and render under each section.
+// Todos live in local state during a drag. Checked todos stay in place and
+// can be dragged like open ones.
 export function TodoSectionedTaskList({
-  listId,
   sections,
   todos,
   onCreateSection,
@@ -64,7 +62,6 @@ export function TodoSectionedTaskList({
 }: TodoSectionedTaskListProps) {
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const completedTodos = useCompletedTodos(listId);
   const [newSectionTitle, setNewSectionTitle] = useState("");
   const [isCreatingSection, setIsCreatingSection] = useState(false);
   const [orderedSections, setOrderedSections] = useState(sections);
@@ -85,10 +82,6 @@ export function TodoSectionedTaskList({
       setSectionTodoMap(buildSectionTodoMap(sections, todos));
     }
   }, [sections, todos]);
-  const completedTodoMap = buildSectionTodoMap(
-    sections,
-    completedTodos.results,
-  );
   const openSectionIds = sections
     .map((section) => section._id)
     .filter((sectionId) => !closedSectionIds.includes(sectionId));
@@ -329,7 +322,6 @@ export function TodoSectionedTaskList({
                 section={section}
                 index={index}
                 todos={sectionTodoMap[section._id] ?? []}
-                completedTodos={completedTodoMap[section._id] ?? []}
                 onToggleTodo={onToggleTodo}
                 onDeleteTodo={onDeleteTodo}
                 onRenameSection={onRenameSection}
@@ -338,21 +330,6 @@ export function TodoSectionedTaskList({
           </ul>
         </Accordion>
       </DragDropProvider>
-
-      {(completedTodos.status === "CanLoadMore" ||
-        completedTodos.status === "LoadingMore") && (
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={completedTodos.status === "LoadingMore"}
-          onClick={completedTodos.loadMore}
-          className="h-11 self-center text-muted-foreground pointer-fine:h-9"
-        >
-          {completedTodos.status === "LoadingMore"
-            ? t.todos.loadingCompleted
-            : t.todos.showMoreCompleted}
-        </Button>
-      )}
     </div>
   );
 }

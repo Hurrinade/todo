@@ -11,7 +11,6 @@ import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { TodoListHeader } from "@/components/todo/TodoListHeader";
 import { TodoCompletedHeader } from "@/components/todo/TodoCompletedHeader";
 import { TodoListSidebar } from "@/components/todo/TodoListSidebar";
-import { TodoPaginationErrorBoundary } from "@/components/todo/TodoPaginationErrorBoundary";
 import { TodoSectionedTaskList } from "@/components/todo/TodoSectionedTaskList";
 import { TodoSidebarToggle } from "@/components/todo/TodoSidebarToggle";
 import { TodoTaskList } from "@/components/todo/TodoTaskList";
@@ -92,20 +91,25 @@ export function TodoWorkspace({
     (state) => state.setUnknownErrorMessage,
   );
 
-  // Todo lists load open todos up front; completed todos are paginated.
+  // Regular lists load open todos up front and page through completed ones.
+  // Sectioned lists load every todo, so checked ones keep their place.
   // Recipe lists load their rows in RecipeList.
-  const openTodoResult = useQuery(
+  const regularTodoResult = useQuery(
     api.queries.todos.listOpen,
-    activeList && activeList.kind !== "recipe"
-      ? { listId: activeList._id }
-      : "skip",
+    activeList?.kind === "regular" ? { listId: activeList._id } : "skip",
   );
+  const sectionedTodoResult = useQuery(
+    api.queries.todos.listSectioned,
+    activeList?.kind === "sectioned" ? { listId: activeList._id } : "skip",
+  );
+  const todoResult =
+    activeList?.kind === "sectioned" ? sectionedTodoResult : regularTodoResult;
   const sectionResult = useQuery(
     api.queries.todoSections.list,
     activeList?.kind === "sectioned" ? { listId: activeList._id } : "skip",
   );
   const sections = useMemo(() => sectionResult ?? [], [sectionResult]);
-  const openTodos = useMemo(() => openTodoResult ?? [], [openTodoResult]);
+  const todos = useMemo(() => todoResult ?? [], [todoResult]);
 
   // Each list keeps its own draft. Failed submissions wait behind the
   // current text and return to the input as soon as it is submitted.
@@ -317,7 +321,7 @@ export function TodoWorkspace({
             onListDeleted={() => {
               onActiveListIdChange(null);
             }}
-            openTodoResult={openTodoResult}
+            todoResult={todoResult}
             detailPanel={detailPanel}
             errorMessage={errorMessage}
             createTodoError={createTodoError}
@@ -332,7 +336,7 @@ export function TodoWorkspace({
             onRepositionTodo={handleRepositionTodo}
             onTodoTitleChange={handleNewTodoTitleChange}
             onToggleTodo={handleToggleTodo}
-            openTodos={openTodos}
+            todos={todos}
             sectionResult={sectionResult}
             sections={sections}
           />
@@ -345,7 +349,7 @@ export function TodoWorkspace({
 type TodoWorkspaceContentProps = {
   onListDeleted: () => void;
   activeList: TodoListSummary | null;
-  openTodoResult: TodoListItem[] | undefined;
+  todoResult: TodoListItem[] | undefined;
   detailPanel?: ReactNode;
   errorMessage: string | null;
   createTodoError: string | null;
@@ -371,7 +375,7 @@ type TodoWorkspaceContentProps = {
   ) => Promise<void>;
   onTodoTitleChange: (title: string) => void;
   onToggleTodo: (todoId: TodoListItem["_id"]) => Promise<void>;
-  openTodos: TodoListItem[];
+  todos: TodoListItem[];
   sectionResult: TodoSection[] | undefined;
   sections: TodoSection[];
 };
@@ -379,7 +383,7 @@ type TodoWorkspaceContentProps = {
 function TodoWorkspaceContent({
   onListDeleted,
   activeList,
-  openTodoResult,
+  todoResult,
   detailPanel,
   errorMessage,
   createTodoError,
@@ -394,7 +398,7 @@ function TodoWorkspaceContent({
   onRepositionTodo,
   onTodoTitleChange,
   onToggleTodo,
-  openTodos,
+  todos,
   sectionResult,
   sections,
 }: TodoWorkspaceContentProps) {
@@ -426,7 +430,7 @@ function TodoWorkspaceContent({
               <div className="flex flex-col gap-1 px-2 py-2.5">
                 {activeList.kind === "recipe" ? (
                   <RecipeList key={activeList._id} listId={activeList._id} />
-                ) : openTodoResult === undefined ? (
+                ) : todoResult === undefined ? (
                   <div className="flex min-h-40 items-center justify-center rounded-lg border border-border bg-card/55 text-sm text-muted-foreground">
                     {t.todos.loading}
                   </div>
@@ -436,11 +440,11 @@ function TodoWorkspaceContent({
                     {t.todos.loadingSections}
                   </div>
                 ) : activeList.kind === "sectioned" ? (
-                  <TodoPaginationErrorBoundary key={activeList._id}>
+                  <>
                     <TodoSectionedTaskList
-                      listId={activeList._id}
+                      key={activeList._id}
                       sections={sections}
-                      todos={openTodos}
+                      todos={todos}
                       onCreateSection={onCreateSection}
                       onRenameSection={onRenameSection}
                       onReorderSections={onReorderSections}
@@ -451,12 +455,12 @@ function TodoWorkspaceContent({
                     {activeList.completedTodoCount > 0 && (
                       <TodoCompletedHeader list={activeList} />
                     )}
-                  </TodoPaginationErrorBoundary>
+                  </>
                 ) : (
                   <TodoTaskList
                     key={activeList._id}
                     list={activeList}
-                    openTodos={openTodos}
+                    openTodos={todos}
                     scrollElement={viewport}
                     onToggleTodo={onToggleTodo}
                     onDeleteTodo={onDeleteTodo}

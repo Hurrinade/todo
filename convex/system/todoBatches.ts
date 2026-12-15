@@ -157,17 +157,20 @@ export const deleteExpiredCompletedTodos = internalMutation({
   },
 });
 
-// Puts reopened todos last among the open todos of their section or list,
-// keeping their completion order. Each bucket costs one read for its last order.
+// Section todos reopen in place. Regular list todos go last among the open
+// todos, keeping their completion order, for one read of the last order.
 async function reopenTodos(ctx: BatchCtx, todos: Doc<"todos">[], now: number) {
-  const nextOrders = new Map<Id<"todoSections"> | undefined, number>();
+  let nextOrder: number | undefined;
 
   for (const todo of todos) {
-    const order =
-      nextOrders.get(todo.sectionId) ??
-      (await getLastOrder(ctx, { ...todo, isCompleted: false }));
+    let order = todo.order;
 
-    nextOrders.set(todo.sectionId, order + ORDER_STEP);
+    if (!todo.sectionId) {
+      order =
+        nextOrder ?? (await getLastOrder(ctx, { ...todo, isCompleted: false }));
+      nextOrder = order + ORDER_STEP;
+    }
+
     await ctx.db.patch(todo._id, {
       isCompleted: false,
       completedAt: undefined,
