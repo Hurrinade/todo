@@ -1,9 +1,9 @@
+import { prefersReducedMotion } from "@dnd-kit/dom/utilities";
 import {
   animate,
   motion,
   useDragControls,
   useMotionValue,
-  useReducedMotion,
   type PanInfo,
 } from "motion/react";
 import {
@@ -39,7 +39,6 @@ export function SwipeAction({
 }: SwipeActionProps) {
   const [isOpen, setIsOpen] = useState(false);
   const shouldSuppressClickRef = useRef(false);
-  const reduceMotion = useReducedMotion();
   const dragControls = useDragControls();
   const direction = actionSide === "right" ? -1 : 1;
   const openX = actionWidth * direction;
@@ -56,11 +55,12 @@ export function SwipeAction({
     stiffness: 520,
     damping: 40,
     mass: 0.8,
+    velocity: 0,
   };
 
   const animateTo = (nextX: number, nextIsOpen: boolean) => {
     setIsOpen(nextIsOpen);
-    if (reduceMotion) {
+    if (prefersReducedMotion(window)) {
       x.jump(nextX);
       return;
     }
@@ -71,9 +71,8 @@ export function SwipeAction({
     _event: MouseEvent | TouchEvent | PointerEvent,
     info: PanInfo,
   ) => {
-    const startX = isOpen ? openX : 0;
-    const currentX = startX + info.offset.x;
-    const shouldOpen = currentX * direction >= actionWidth / 2;
+    // A second swipe can interrupt the spring before it reaches its target.
+    const shouldOpen = x.get() * direction >= actionWidth / 2;
 
     if (Math.abs(info.offset.x) > CLICK_SUPPRESSION_DISTANCE) {
       shouldSuppressClickRef.current = true;

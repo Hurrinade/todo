@@ -69,7 +69,7 @@ export function TodoCompletedHeader({
           onClick={disclosure.toggle}
           className="group h-11 min-w-0 flex-1 justify-start gap-2 px-2 text-[13px] text-muted-foreground pointer-fine:h-9"
         >
-          <ChevronRight className="group-aria-expanded:rotate-90 motion-safe:transition-transform" />
+          <ChevronRight className="group-aria-expanded:rotate-90 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-in-out" />
           {label}
         </Button>
       ) : (
