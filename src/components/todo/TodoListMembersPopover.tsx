@@ -4,6 +4,7 @@ import { Users } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -15,11 +16,13 @@ import type { TodoListMember } from "@/types";
 type TodoListMembersPopoverProps = {
   listId: Id<"todoLists">;
   memberCount: number;
+  showLabel?: boolean;
 };
 
 export function TodoListMembersPopover({
   listId,
   memberCount,
+  showLabel,
 }: TodoListMembersPopoverProps) {
   const [open, setOpen] = useState(false);
   const t = useT();
@@ -31,20 +34,28 @@ export function TodoListMembersPopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          variant="ghost"
+          size="mobile"
           type="button"
-          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card/90 px-3 text-xs font-medium text-foreground shadow-sm transition-colors pointer-fine:h-6 pointer-fine:px-2.5 hover:bg-accent/60"
+          className={
+            showLabel
+              ? "w-full justify-start"
+              : "gap-1 px-2 text-xs text-muted-foreground"
+          }
           aria-label={t.lists.showMembers(memberCount)}
         >
-          <Users className="size-4 text-primary" />
-          <span>{memberCount}</span>
-        </button>
+          <Users />
+          <span>
+            {showLabel ? t.lists.showMembers(memberCount) : memberCount}
+          </span>
+        </Button>
       </PopoverTrigger>
 
       <PopoverContent
         align="end"
         sideOffset={10}
-        className="w-72 rounded-md border border-border/80 bg-card/98 p-0 text-card-foreground shadow-[0_18px_50px_rgba(31,26,23,0.16)]"
+        className="max-h-80 w-60 max-w-[calc(100vw-2rem)] overflow-y-auto p-0"
       >
         {members === undefined ? (
           <div className="px-4 py-4 text-sm text-muted-foreground">
@@ -58,7 +69,7 @@ export function TodoListMembersPopover({
           <div className="flex flex-col gap-1 px-3 py-3">
             {members.map((member) => (
               <div key={member.userId} className="rounded-2xl px-3">
-                <p className="text-sm font-medium text-foreground">
+                <p className="wrap-anywhere text-sm font-medium text-foreground">
                   {formatMemberName(member)}
                 </p>
               </div>

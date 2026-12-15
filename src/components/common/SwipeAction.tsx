@@ -3,6 +3,7 @@ import {
   motion,
   useDragControls,
   useMotionValue,
+  useReducedMotion,
   type PanInfo,
 } from "motion/react";
 import {
@@ -38,6 +39,7 @@ export function SwipeAction({
 }: SwipeActionProps) {
   const [isOpen, setIsOpen] = useState(false);
   const shouldSuppressClickRef = useRef(false);
+  const reduceMotion = useReducedMotion();
   const dragControls = useDragControls();
   const direction = actionSide === "right" ? -1 : 1;
   const openX = actionWidth * direction;
@@ -58,6 +60,10 @@ export function SwipeAction({
 
   const animateTo = (nextX: number, nextIsOpen: boolean) => {
     setIsOpen(nextIsOpen);
+    if (reduceMotion) {
+      x.jump(nextX);
+      return;
+    }
     void animate(x, nextX, transition);
   };
 
@@ -140,7 +146,6 @@ export function SwipeAction({
         onClickCapture={handleClickCapture}
         onDragEnd={handleDragEnd}
         style={{ x }}
-        whileDrag={{ scale: 0.995 }}
       >
         {children}
       </motion.div>

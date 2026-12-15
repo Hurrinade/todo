@@ -1,4 +1,4 @@
-import { Menu } from "lucide-react";
+import { Menu, PanelLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -28,18 +28,13 @@ export function TodoSidebarToggle({
   return (
     <Button
       type="button"
-      variant={placement === "floating" ? "outline" : "ghost"}
-      size={placement === "floating" ? "icon-mobile-lg" : "icon-mobile"}
+      variant="ghost"
+      size="icon-mobile"
       onClick={toggleSidebar}
       aria-label={isOpen ? t.lists.closeSidebar : t.lists.openSidebar}
-      className={cn(
-        "text-muted-foreground hover:text-foreground",
-        placement === "floating" &&
-          "border-border bg-card shadow-sm backdrop-blur-sm",
-        className,
-      )}
+      className={cn("text-muted-foreground hover:text-foreground", className)}
     >
-      <Menu />
+      {isMobile ? <Menu className="size-[18px]" /> : <PanelLeft />}
     </Button>
   );
 }

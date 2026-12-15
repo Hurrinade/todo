@@ -81,17 +81,17 @@ export function TodoListInviteActions({ list }: { list: TodoListSummary }) {
           <TooltipTrigger asChild>
             <Button
               type="button"
-              variant="outline"
-              size="icon-mobile-lg"
+              variant="ghost"
+              size="icon-mobile"
               disabled={!isOnline || status === "creating"}
               onClick={() => void handleGenerateInvite()}
               aria-label={label}
-              className="shrink-0 bg-card"
+              className="shrink-0 text-foreground/85"
             >
               {status === "copied" ? (
                 <Check className="size-4 text-success" />
               ) : (
-                <Link2 className="size-4" />
+                <Link2 className="size-[18px]" />
               )}
               <span className="sr-only" role="status">
                 {label}

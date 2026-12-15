@@ -2,14 +2,14 @@ import { api } from "@convex/_generated/api";
 import { MAX_RECIPE_URL_LENGTH } from "@convex/shared/recipe";
 import { useMutation, useQuery } from "convex/react";
 import { CircleSlash } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import { RecipeList } from "@/components/recipe/RecipeList";
 import { TodoComposer } from "@/components/todo/TodoComposer";
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { TodoListHeader } from "@/components/todo/TodoListHeader";
-import { TodoListSmallHeader } from "@/components/todo/TodoListSmallHeader";
+import { TodoCompletedHeader } from "@/components/todo/TodoCompletedHeader";
 import { TodoListSidebar } from "@/components/todo/TodoListSidebar";
 import { TodoPaginationErrorBoundary } from "@/components/todo/TodoPaginationErrorBoundary";
 import { TodoSectionedTaskList } from "@/components/todo/TodoSectionedTaskList";
@@ -314,6 +314,9 @@ export function TodoWorkspace({
         <SidebarInset className="min-h-0 overflow-hidden">
           <TodoWorkspaceContent
             activeList={activeList}
+            onListDeleted={() => {
+              onActiveListIdChange(null);
+            }}
             openTodoResult={openTodoResult}
             detailPanel={detailPanel}
             errorMessage={errorMessage}
@@ -340,6 +343,7 @@ export function TodoWorkspace({
 }
 
 type TodoWorkspaceContentProps = {
+  onListDeleted: () => void;
   activeList: TodoListSummary | null;
   openTodoResult: TodoListItem[] | undefined;
   detailPanel?: ReactNode;
@@ -373,6 +377,7 @@ type TodoWorkspaceContentProps = {
 };
 
 function TodoWorkspaceContent({
+  onListDeleted,
   activeList,
   openTodoResult,
   detailPanel,
@@ -394,7 +399,9 @@ function TodoWorkspaceContent({
   sections,
 }: TodoWorkspaceContentProps) {
   const { isMobile, open, openMobile } = useSidebar();
-  const todoListViewportRef = useRef<HTMLDivElement>(null);
+  // A cached list can mount before Radix attaches the viewport. Notify the
+  // virtualizer as soon as the scroll element is available.
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const isSidebarOpen = isMobile ? openMobile : open;
   const t = useT();
 
@@ -409,15 +416,14 @@ function TodoWorkspaceContent({
       <TodoWorkspaceSplitView detailPanel={detailPanel}>
         {activeList ? (
           <div className={cn("flex h-full min-h-0 flex-col")}>
-            <TodoListHeader list={activeList} />
+            <TodoListHeader
+              key={activeList._id}
+              list={activeList}
+              onDeleted={onListDeleted}
+            />
 
-            <TodoListSmallHeader list={activeList} />
-
-            <ScrollArea
-              viewportRef={todoListViewportRef}
-              className="min-h-0 flex-1"
-            >
-              <div className="flex flex-col gap-4 px-2 py-3">
+            <ScrollArea viewportRef={setViewport} className="min-h-0 flex-1">
+              <div className="flex flex-col gap-1 px-2 py-2.5">
                 {activeList.kind === "recipe" ? (
                   <RecipeList key={activeList._id} listId={activeList._id} />
                 ) : openTodoResult === undefined ? (
@@ -442,14 +448,16 @@ function TodoWorkspaceContent({
                       onMoveTodo={onMoveTodo}
                       onDeleteTodo={onDeleteTodo}
                     />
+                    {activeList.completedTodoCount > 0 && (
+                      <TodoCompletedHeader list={activeList} />
+                    )}
                   </TodoPaginationErrorBoundary>
                 ) : (
                   <TodoTaskList
                     key={activeList._id}
-                    completedTodoCount={activeList.completedTodoCount}
-                    listId={activeList._id}
+                    list={activeList}
                     openTodos={openTodos}
-                    scrollElementRef={todoListViewportRef}
+                    scrollElement={viewport}
                     onToggleTodo={onToggleTodo}
                     onDeleteTodo={onDeleteTodo}
                     onRepositionTodo={onRepositionTodo}
@@ -458,7 +466,7 @@ function TodoWorkspaceContent({
               </div>
             </ScrollArea>
 
-            <div className="sticky bottom-0 left-0 right-0 z-20 min-w-0 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+            <div className="sticky bottom-0 left-0 right-0 z-20 min-w-0 px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] pointer-fine:px-2 pointer-fine:pb-2">
               <TodoComposer
                 key={activeList._id}
                 title={newTodoTitle}
@@ -468,7 +476,7 @@ function TodoWorkspaceContent({
                 onTitleChange={onTodoTitleChange}
                 onCreateTodo={onCreateTodo}
                 onSubmitted={() => {
-                  todoListViewportRef.current?.scrollTo({ top: 0 });
+                  viewport?.scrollTo({ top: 0 });
                 }}
               />
             </div>

@@ -101,6 +101,7 @@ function toTodoListItem(todo: Doc<"todos">) {
     listId: todo.listId,
     sectionId: todo.sectionId,
     title: todo.title,
+    hasNote: todo.description !== undefined,
     isCompleted: todo.isCompleted,
     completedAt: todo.completedAt,
     order: todo.order,

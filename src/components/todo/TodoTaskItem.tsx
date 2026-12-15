@@ -1,9 +1,16 @@
-import { CheckCircle2, Circle, GripVertical, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Circle,
+  GripVertical,
+  StickyNote,
+  Trash2,
+} from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { SwipeAction } from "@/components/common/SwipeAction";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
+import { cn } from "@/lib/utils";
 import { useNetworkStore } from "@/stores";
 import type { TodoListItem } from "@/types";
 import { getTodoTitleText, isOptimisticTodo } from "@/utils";
@@ -47,19 +54,20 @@ export function TodoTaskItem({
         </Button>
       }
       actionWidth={56}
-      className="w-full min-w-0 max-w-full"
-      contentClassName="md:p-2 p-1"
+      className="rounded-l-sm rounded-r-sm"
+      contentClassName="rounded-l-sm px-1 pointer-fine:px-1.5"
       ariaLabel={t.todos.actions}
     >
-      <div className="flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden">
+      <div className="flex w-full min-w-0 items-center pointer-fine:gap-0.5">
         {isReorderEnabled && (
           <Button
             type="button"
             variant="ghost"
             size="icon-mobile-sm"
+            disabled={!isOnline || isPending}
             aria-label={t.todos.reorder}
             data-swipe-ignore
-            className="mt-0.5 shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-45"
+            className="shrink-0 cursor-grab touch-none text-muted-foreground/65 hover:text-foreground disabled:cursor-default disabled:opacity-45"
             ref={(element) => {
               dragHandleRef?.(element);
             }}
@@ -76,7 +84,7 @@ export function TodoTaskItem({
             e.stopPropagation();
             onToggleTodo(todo._id);
           }}
-          className="mt-0.5 shrink-0 text-muted-foreground hover:text-primary"
+          className="shrink-0 text-muted-foreground hover:text-primary"
           aria-label={todo.isCompleted ? t.todos.markOpen : t.todos.complete}
         >
           {todo.isCompleted ? (
@@ -86,30 +94,35 @@ export function TodoTaskItem({
           )}
         </Button>
 
-        <div className="flex min-w-0 max-w-full flex-1 items-start gap-1.5 overflow-hidden">
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => {
-              void navigate(`/home/todos/${todo._id}`, {
-                state: { selectedListId: todo.listId },
-              });
-            }}
-            className="min-w-0 max-w-full flex-1 overflow-hidden rounded-md bg-transparent p-0 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
-            aria-label={t.todos.open}
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => {
+            void navigate(`/home/todos/${todo._id}`, {
+              state: { selectedListId: todo.listId },
+            });
+          }}
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[15px] font-[450] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 pointer-fine:min-h-[39px] pointer-fine:pl-1 pointer-fine:text-sm"
+        >
+          <span className="sr-only">{t.todos.open} </span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 wrap-anywhere whitespace-normal",
+              todo.isCompleted && "text-muted-foreground line-through",
+            )}
           >
-            <p
-              className={
-                "wrap-break-word whitespace-normal text-md font-medium [word-break:break-word] " +
-                (todo.isCompleted
-                  ? "text-muted-foreground line-through"
-                  : "text-foreground")
-              }
+            {getTodoTitleText(todo.title)}
+          </span>
+          {todo.hasNote && (
+            <span
+              title={t.todos.note}
+              className="shrink-0 text-muted-foreground"
             >
-              {getTodoTitleText(todo.title)}
-            </p>
-          </button>
-        </div>
+              <StickyNote className="size-4" />
+              <span className="sr-only">{t.todos.note}</span>
+            </span>
+          )}
+        </button>
       </div>
     </SwipeAction>
   );
