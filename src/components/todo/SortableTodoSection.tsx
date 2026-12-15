@@ -94,20 +94,19 @@ export function SortableTodoSection({
     <li
       ref={sectionRef}
       className={cn(
-        "p-2",
         index === 0 ? "border-none" : "border-t border-border/80",
         isDragging && "relative z-20 shadow-lg shadow-background/25",
       )}
     >
       <AccordionItem value={section._id} className="border-none">
-        <div className="my-2 flex items-center gap-2">
+        <div className="flex items-center gap-1 px-1 pointer-fine:px-1.5 pointer-fine:py-1">
           <Button
             type="button"
             variant="ghost"
             size="icon-mobile-sm"
             disabled={!isOnline}
             aria-label={t.todos.reorderSection}
-            className="mt-0.5 shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
+            className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
             ref={(element) => {
               sectionHandleRef(element);
             }}
@@ -115,31 +114,30 @@ export function SortableTodoSection({
             <GripVertical className="size-4" />
           </Button>
 
-          <div className="min-w-0 flex-1">
-            <AccordionTrigger className="flex items-center min-w-0 gap-3 px-0 py-1 hover:no-underline focus-visible:border-transparent focus-visible:ring-0">
-              <Input
-                aria-label={t.todos.sectionTitle}
-                // The default section is named by the app, in its language.
-                value={section.isDefault ? t.todos.otherSection : draftTitle}
-                readOnly={section.isDefault}
-                disabled={!isOnline}
-                onChange={(event) => {
-                  setDraftTitle(event.target.value);
-                }}
-                onBlur={handleSubmit}
-                onClick={(e) => {
-                  e.stopPropagation();
-                }}
-                className="h-11 min-w-0 flex-1 border-none bg-transparent! p-0! text-[16px]! font-semibold outline-none pointer-fine:h-8 focus-visible:ring-0"
-              />
-            </AccordionTrigger>
-          </div>
+          <Input
+            aria-label={t.todos.sectionTitle}
+            // The default section is named by the app, in its language.
+            value={section.isDefault ? t.todos.otherSection : draftTitle}
+            readOnly={section.isDefault}
+            disabled={!isOnline}
+            onChange={(event) => {
+              setDraftTitle(event.target.value);
+            }}
+            onBlur={handleSubmit}
+            className="h-11 min-w-0 flex-1 border-none bg-transparent! p-0! text-base! pointer-fine:text-sm! font-semibold outline-none pointer-fine:h-8 focus-visible:ring-0"
+          />
+          <AccordionTrigger
+            aria-label={
+              section.isDefault ? t.todos.otherSection : section.title
+            }
+            className="size-11 p-3 pointer-fine:size-8 pointer-fine:p-1.5"
+          />
         </div>
 
         <AccordionContent className="pb-0">
-          <div ref={dropRef} className={cn("rounded-xl bg-background/35")}>
+          <div ref={dropRef} className="rounded-sm">
             {todos.length === 0 && completedTodos.length === 0 ? (
-              <div className="px-2 py-6 text-center text-sm text-muted-foreground">
+              <div className="px-2 py-3 text-center text-sm text-muted-foreground">
                 {t.todos.sectionEmpty}
               </div>
             ) : (

@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { Languages, LogOut, Settings } from "lucide-react";
+import BackgroundColorPicker from "@/components/common/BackgroundColorPicker";
+import ThemeToggle from "@/components/common/ThemeToggle";
 import AccountSettingsDialog from "@/components/auth/AccountSettingsDialog";
 
 import { Button } from "@/components/ui/button";
@@ -56,15 +58,24 @@ export default function AccountMenu() {
             ref={triggerRef}
             variant="ghost"
             size="mobile"
-            className="max-w-full truncate"
+            className="w-full justify-start gap-2 px-1.5 text-[13px] text-muted-foreground"
             aria-label={t.account.menu}
           >
-            <span className="truncate">{user.name || user.email}</span>
+            <span
+              aria-hidden="true"
+              className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-foreground"
+            >
+              {(user.name || user.email).slice(0, 1).toUpperCase()}
+            </span>
+            <span className="flex-1 truncate text-left">
+              {user.name || user.email}
+            </span>
+            <Settings />
           </Button>
         </PopoverTrigger>
         <PopoverContent
           align="end"
-          className="w-64 max-w-[calc(100vw-2rem)] gap-0 rounded-lg p-1.5"
+          className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto max-w-[calc(100vw-2rem)] gap-0 rounded-lg p-1.5"
           onCloseAutoFocus={(event) => {
             if (settingsOpen) {
               event.preventDefault();
@@ -103,6 +114,10 @@ export default function AccountMenu() {
           </Button>
           <div className="mx-1 my-1 h-px bg-border/50" />
           <LanguagePicker />
+          <div className="flex flex-col gap-2 px-2.5 py-2 pointer-fine:flex-row">
+            <ThemeToggle />
+            <BackgroundColorPicker />
+          </div>
           {error && (
             <p role="alert" className="px-2.5 py-2 text-sm text-destructive">
               {error}

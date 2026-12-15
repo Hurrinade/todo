@@ -1,4 +1,9 @@
 import { api } from "@convex/_generated/api";
+import {
+  KeyboardSensor,
+  PointerActivationConstraints,
+  PointerSensor,
+} from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { useMutation } from "convex/react";
@@ -6,8 +11,6 @@ import { ListChecks, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import AccountMenu from "@/components/common/AccountMenu";
-import BackgroundColorPicker from "@/components/common/BackgroundColorPicker";
-import ThemeToggle from "@/components/common/ThemeToggle";
 import { SortableTodoListSidebarItem } from "@/components/todo/SortableTodoListSidebarItem";
 import { TodoSidebarToggle } from "@/components/todo/TodoSidebarToggle";
 import { Button } from "@/components/ui/button";
@@ -27,6 +30,23 @@ import { useModal } from "@/hooks/modals/use-modal";
 import { useNetworkStore, useTodoErrorStore } from "@/stores";
 import type { CreateTodoListModalValues, TodoListSummary } from "@/types";
 
+// The entire button doubles as a drag handle. Click or Enter opens a list,
+// while a pointer move, touch hold or Space starts reordering.
+const listSensors = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+  }),
+  KeyboardSensor.configure({
+    keyboardCodes: {
+      ...KeyboardSensor.defaults.keyboardCodes,
+      start: ["Space"],
+    },
+  }),
+];
+
 type TodoListSidebarProps = {
   lists: TodoListSummary[];
   activeListId: TodoListSummary["_id"] | null;
@@ -42,8 +62,6 @@ export function TodoListSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-
-  // Store lists
 
   const createList = useMutation(api.mutations.todoLists.create);
   const reorderLists = useMutation(api.mutations.todoLists.reorder);
@@ -135,21 +153,16 @@ export function TodoListSidebar({
 
   return (
     <Sidebar className="border-sidebar-border">
-      <SidebarHeader className="gap-4 border-b border-sidebar-border p-4 pt-[calc(1rem+env(safe-area-inset-top))]">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.22em] text-sidebar-primary uppercase">
-              {t.lists.eyebrow}
-            </p>
-            <h2 className="mt-1 truncate text-lg font-semibold text-sidebar-foreground">
-              {t.lists.title}
-            </h2>
-          </div>
-          <div className="flex items-center gap-2">
+      <SidebarHeader className="gap-0 px-3 pt-[env(safe-area-inset-top)] pb-3">
+        <div className="flex h-13 items-center justify-between gap-2">
+          <h2 className="truncate pl-0.5 text-[15px] font-semibold tracking-tight">
+            {t.lists.title}
+          </h2>
+          <div className="flex items-center">
             <Button
               type="button"
-              variant="outline"
-              size="icon-mobile-sm"
+              variant="ghost"
+              size="icon-mobile"
               aria-label={t.lists.createTitle}
               disabled={!isOnline || isLoading}
               onClick={() => {
@@ -174,13 +187,13 @@ export function TodoListSidebar({
                 setSearchQuery(event.target.value);
               }}
               placeholder={t.lists.search}
-              className="h-11 pl-8 pointer-fine:h-8"
+              className="h-11 rounded-sm border-sidebar-border bg-transparent pl-8 text-base pointer-fine:h-8 pointer-fine:text-xs"
             />
           </div>
         )}
       </SidebarHeader>
 
-      <SidebarContent className="overflow-hidden pt-4">
+      <SidebarContent className="overflow-hidden">
         <SidebarGroup className="min-h-0 flex-1 p-0">
           {lists.length === 0 ? (
             <div className="flex items-center gap-3 rounded-lg border border-dashed border-sidebar-border bg-background/35 p-3 text-sm text-muted-foreground">
@@ -194,6 +207,7 @@ export function TodoListSidebar({
           ) : (
             <ScrollArea className="min-h-0 flex-1">
               <DragDropProvider
+                sensors={listSensors}
                 onDragStart={() => {
                   isDraggingRef.current = true;
                 }}
@@ -237,7 +251,7 @@ export function TodoListSidebar({
                   });
                 }}
               >
-                <SidebarMenu>
+                <SidebarMenu className="@container">
                   {orderedLists.map((list, index) => (
                     <SortableTodoListSidebarItem
                       key={list._id}
@@ -260,12 +274,7 @@ export function TodoListSidebar({
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="gap-2 border-t border-sidebar-border p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="flex w-full items-center gap-2">
-          <ThemeToggle />
-          <BackgroundColorPicker />
-        </div>
-
+      <SidebarFooter className="px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
         <AccountMenu />
       </SidebarFooter>
     </Sidebar>

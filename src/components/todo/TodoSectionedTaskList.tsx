@@ -123,28 +123,30 @@ export function TodoSectionedTaskList({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <form className="p-2" onSubmit={handleCreateSection}>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            aria-label={t.todos.newSectionLabel}
-            value={newSectionTitle}
-            onChange={(event) => {
-              setNewSectionTitle(event.target.value);
-            }}
-            placeholder={t.todos.newSection}
-            disabled={!isOnline}
-            className="h-11 min-w-0 flex-1 pointer-fine:h-10"
-          />
-          <Button
-            type="submit"
-            disabled={!isOnline || isCreatingSection || !newSectionTitle.trim()}
-            className="h-11 shrink-0 pointer-fine:h-10"
-          >
-            <Plus data-icon="inline-start" />
-            {t.todos.addSection}
-          </Button>
-        </div>
+    <div className="flex flex-col gap-2">
+      <form
+        className="@container flex items-center gap-2"
+        onSubmit={handleCreateSection}
+      >
+        <Input
+          aria-label={t.todos.newSectionLabel}
+          value={newSectionTitle}
+          onChange={(event) => {
+            setNewSectionTitle(event.target.value);
+          }}
+          placeholder={t.todos.newSection}
+          disabled={!isOnline}
+          className="h-11 min-w-0 flex-1 rounded-sm pointer-fine:h-8"
+        />
+        <Button
+          type="submit"
+          disabled={!isOnline || isCreatingSection || !newSectionTitle.trim()}
+          aria-label={t.todos.addSection}
+          className="h-11 min-w-11 shrink-0 rounded-sm pointer-fine:h-8 pointer-fine:min-w-8"
+        >
+          <Plus />
+          <span className="hidden @sm:inline">{t.todos.addSection}</span>
+        </Button>
       </form>
 
       <DragDropProvider
@@ -319,9 +321,8 @@ export function TodoSectionedTaskList({
                 .filter((sectionId) => !nextOpenSectionIdSet.has(sectionId)),
             );
           }}
-          className="gap-4"
         >
-          <ul className="flex flex-col gap-4">
+          <ul className="flex flex-col gap-2">
             {orderedSections.map((section, index) => (
               <SortableTodoSection
                 key={section._id}

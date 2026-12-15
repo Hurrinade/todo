@@ -1,4 +1,5 @@
 import { useSortable } from "@dnd-kit/react/sortable";
+import { useReducedMotion } from "motion/react";
 
 import {
   TodoTaskItem,
@@ -29,6 +30,7 @@ export function SortableTodoTaskItem({
   onDeleteTodo,
 }: SortableTodoTaskItemProps) {
   const isOnline = useNetworkStore((state) => state.isOnline);
+  const reduceMotion = useReducedMotion();
   const canReorder = isOnline && isReorderEnabled && !isOptimisticTodo(todo);
   const { ref, handleRef } = useSortable({
     id: todo._id,
@@ -36,7 +38,9 @@ export function SortableTodoTaskItem({
     group,
     type: "todo",
     accept: "todo",
-    transition: { ...todoReorderTransition, idle: animateIdleReorder },
+    transition: reduceMotion
+      ? null
+      : { ...todoReorderTransition, idle: animateIdleReorder },
     data: {
       type: "todo",
       todoId: todo._id,
@@ -57,7 +61,7 @@ export function SortableTodoTaskItem({
         onToggleTodo={onToggleTodo}
         onDeleteTodo={onDeleteTodo}
         dragHandleRef={handleRef}
-        isReorderEnabled={canReorder}
+        isReorderEnabled={isReorderEnabled}
       />
     </div>
   );

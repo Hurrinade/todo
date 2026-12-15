@@ -95,7 +95,7 @@ export function TodoComposer({
             onTitleChange(event.target.value);
           }}
           placeholder={placeholder}
-          className="h-11 min-w-0 flex-1 py-2 pointer-fine:h-8"
+          className="h-11 min-w-0 flex-1 rounded-sm py-2 pointer-fine:h-8"
         />
         {showsPaste ? (
           <Button
@@ -114,7 +114,7 @@ export function TodoComposer({
           type="submit"
           size="icon-mobile"
           disabled={!isOnline || !title.trim() || isTitleTooLong}
-          className="rounded-full bg-card text-muted-foreground"
+          className="rounded-full disabled:bg-card disabled:text-muted-foreground disabled:opacity-100"
           aria-label={isOnline ? submitLabel : reconnectLabel}
         >
           <Plus />

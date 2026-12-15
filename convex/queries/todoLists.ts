@@ -12,10 +12,14 @@ import {
 
 export const list = query({
   args: {},
-  returns: v.array(doc(schema, "todoLists")),
+  returns: v.array(
+    v.object({ ...doc(schema, "todoLists").fields, isOwner: v.boolean() }),
+  ),
   handler: async (ctx) => {
     const userId = await getAppUserId(ctx);
-    return userId ? getAccessibleLists(ctx, userId) : [];
+    if (!userId) return [];
+    const lists = await getAccessibleLists(ctx, userId);
+    return lists.map((list) => ({ ...list, isOwner: list.userId === userId }));
   },
 });
 

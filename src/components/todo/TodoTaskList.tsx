@@ -1,13 +1,16 @@
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronUp, ClipboardList } from "lucide-react";
+import { ClipboardList } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useMemo, useState } from "react";
 
 import { SortableTodoTaskItem } from "@/components/todo/SortableTodoTaskItem";
+import { TodoCompletedHeader } from "@/components/todo/TodoCompletedHeader";
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { TodoPaginationErrorBoundary } from "@/components/todo/TodoPaginationErrorBoundary";
 import { TodoTaskItem } from "@/components/todo/TodoTaskItem";
 import { useCompletedTodos, useT } from "@/hooks";
+import { cn } from "@/lib/utils";
 import type { TodoListItem, TodoTaskListProps, TodoVirtualRow } from "@/types";
 import { todoDragSensors } from "@/utils";
 
@@ -17,7 +20,7 @@ export function TodoTaskList(props: TodoTaskListProps) {
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
   const t = useT();
 
-  if (props.openTodos.length === 0 && props.completedTodoCount === 0) {
+  if (props.openTodos.length === 0 && props.list.completedTodoCount === 0) {
     return (
       <TodoEmptyState
         icon={ClipboardList}
@@ -39,10 +42,9 @@ export function TodoTaskList(props: TodoTaskListProps) {
 }
 
 function TodoVirtualTaskRows({
-  completedTodoCount,
-  listId,
+  list,
   openTodos,
-  scrollElementRef,
+  scrollElement,
   onDeleteTodo,
   onRepositionTodo,
   onToggleTodo,
@@ -52,6 +54,7 @@ function TodoVirtualTaskRows({
   isCompletedExpanded: boolean;
   onCompletedExpandedChange: (isExpanded: boolean) => void;
 }) {
+  const { completedTodoCount, _id: listId } = list;
   const shouldLoadCompleted = isCompletedExpanded && completedTodoCount > 0;
   const { results, status, loadMore } = useCompletedTodos(
     listId,
@@ -63,6 +66,13 @@ function TodoVirtualTaskRows({
   const t = useT();
   const [draggedTodo, setDraggedTodo] = useState<TodoListItem | null>(null);
   const orderedOpenTodos = dragOrder ?? openTodos;
+  const reduceMotion = useReducedMotion();
+  // The optimistic write removes the open row immediately. Keep its checkmark
+  // visible briefly without delaying the write or changing virtual row indexes.
+  const [finishing, setFinishing] = useState<{
+    todo: TodoListItem;
+    top: number;
+  } | null>(null);
 
   const rows = useMemo<TodoVirtualRow[]>(() => {
     const nextRows: TodoVirtualRow[] = orderedOpenTodos.map((todo) => ({
@@ -118,8 +128,8 @@ function TodoVirtualTaskRows({
         loadMore();
       }
     },
-    getScrollElement: () => scrollElementRef.current,
-    estimateSize: () => 64,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 48,
     getItemKey: (index) => rows[index]?.key ?? index,
     measureElement: (element) => element.getBoundingClientRect().height,
     overscan: 8,
@@ -208,6 +218,26 @@ function TodoVirtualTaskRows({
         className="relative w-full"
         style={{ height: virtualizer.getTotalSize() }}
       >
+        {finishing && (
+          <motion.div
+            key={finishing.todo._id}
+            inert
+            className="pointer-events-none absolute left-0 z-10 w-full"
+            style={{ top: finishing.top }}
+            animate={{ opacity: [1, 1, 0, 0] }}
+            transition={{ duration: 0.3, times: [0, 0.33, 0.6, 1] }}
+            onAnimationComplete={() => {
+              setFinishing(null);
+            }}
+          >
+            <TodoTaskItem
+              todo={finishing.todo}
+              onToggleTodo={onToggleTodo}
+              onDeleteTodo={onDeleteTodo}
+              isReorderEnabled
+            />
+          </motion.div>
+        )}
         {virtualRows.map((virtualRow) => {
           const row = rows[virtualRow.index];
 
@@ -220,7 +250,12 @@ function TodoVirtualTaskRows({
               key={row.key}
               ref={virtualizer.measureElement}
               data-index={virtualRow.index}
-              className="absolute top-0 left-0 w-full pb-1"
+              className={cn(
+                "absolute top-0 left-0 w-full pb-1",
+                finishing &&
+                  !dragOrder &&
+                  "motion-safe:transition-transform motion-safe:delay-150 motion-safe:duration-150 motion-safe:ease-out",
+              )}
               style={{ transform: `translateY(${virtualRow.start}px)` }}
             >
               {row.type === "open" ? (
@@ -229,7 +264,15 @@ function TodoVirtualTaskRows({
                   group="regular-list"
                   isReorderEnabled
                   todo={row.todo}
-                  onToggleTodo={onToggleTodo}
+                  onToggleTodo={(id) => {
+                    if (!reduceMotion) {
+                      setFinishing({
+                        todo: { ...row.todo, isCompleted: true },
+                        top: virtualRow.start,
+                      });
+                    }
+                    onToggleTodo(id);
+                  }}
                   onDeleteTodo={onDeleteTodo}
                 />
               ) : row.type === "completed" ? (
@@ -241,23 +284,15 @@ function TodoVirtualTaskRows({
                   />
                 </div>
               ) : row.type === "completed-header" ? (
-                <div className="px-2 pt-2">
-                  <button
-                    type="button"
-                    className="flex min-h-11 w-full items-center justify-between rounded-md px-2 py-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 pointer-fine:min-h-0"
-                    aria-expanded={shouldLoadCompleted}
-                    onClick={() => {
+                <TodoCompletedHeader
+                  list={list}
+                  disclosure={{
+                    expanded: shouldLoadCompleted,
+                    toggle: () => {
                       onCompletedExpandedChange(!isCompletedExpanded);
-                    }}
-                  >
-                    <span>{t.todos.completedCount(completedTodoCount)}</span>
-                    {shouldLoadCompleted ? (
-                      <ChevronUp className="size-4" />
-                    ) : (
-                      <ChevronDown className="size-4" />
-                    )}
-                  </button>
-                </div>
+                    },
+                  }}
+                />
               ) : (
                 <div className="flex min-h-16 items-center justify-center px-4 text-sm text-muted-foreground">
                   {t.todos.loadingCompleted}

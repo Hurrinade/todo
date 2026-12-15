@@ -1,7 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 export type TodoListKind = FunctionArgs<
   typeof api.mutations.todoLists.create
@@ -40,10 +40,9 @@ export type TodoRepositionArgs = FunctionArgs<
 >;
 
 export type TodoTaskListProps = {
-  completedTodoCount: number;
-  listId: TodoListSummary["_id"];
+  list: TodoListSummary;
   openTodos: TodoListItem[];
-  scrollElementRef: RefObject<HTMLDivElement | null>;
+  scrollElement: HTMLDivElement | null;
   onToggleTodo: (todoId: TodoListItem["_id"]) => void;
   onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
   onRepositionTodo: (

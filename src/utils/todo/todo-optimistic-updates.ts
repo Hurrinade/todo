@@ -46,6 +46,7 @@ export function createTodoOptimistically(
         listId,
         sectionId,
         title,
+        hasNote: false,
         isCompleted: false,
         completedAt: undefined,
         order: firstTodo ? firstTodo.order - ORDER_STEP : 0,

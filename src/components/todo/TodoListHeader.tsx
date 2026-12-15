@@ -1,179 +1,244 @@
 import { api } from "@convex/_generated/api";
-import { RotateCcw, Trash2 } from "lucide-react";
-
 import { useMutation } from "convex/react";
+import { Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { TodoListEmojiPicker } from "@/components/todo/TodoListEmojiPicker";
 import { TodoListInviteActions } from "@/components/todo/TodoListInviteActions";
+import { TodoListMembersPopover } from "@/components/todo/TodoListMembersPopover";
 import { TodoSidebarToggle } from "@/components/todo/TodoSidebarToggle";
 import { Button } from "@/components/ui/button";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { useT } from "@/hooks";
-import type { TodoListSummary } from "@/types";
-import { useState } from "react";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Input } from "@/components/ui/input";
+import { useT, useModal } from "@/hooks";
 import { useNetworkStore, useTodoErrorStore } from "@/stores";
-import { useModal } from "@/hooks/modals/use-modal";
+import type { TodoListSummary } from "@/types";
 
 type TodoListHeaderProps = {
   list: TodoListSummary;
+  onDeleted: () => void;
 };
 
-export function TodoListHeader({ list }: TodoListHeaderProps) {
+export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
   const { openModal } = useModal();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const deleteList = useMutation(api.mutations.todoLists.remove);
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-
-  const uncheckCompletedTodos = useMutation(
-    api.mutations.todos.uncheckCompleted,
-  );
-  const clearCompletedTodos = useMutation(api.mutations.todos.clearCompleted);
-
+  const [listTitleDraft, setListTitleDraft] = useState<string | null>(null);
+  const [listEmojiDraft, setListEmojiDraft] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  const renameList = useMutation(api.mutations.todoLists.rename);
+  const updateListEmoji = useMutation(api.mutations.todoLists.updateEmoji);
+
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
+  const setErrorMessage = useTodoErrorStore((state) => state.setErrorMessage);
   const setUnknownErrorMessage = useTodoErrorStore(
     (state) => state.setUnknownErrorMessage,
   );
 
-  const handleClearCompleted = () => {
-    if (!list || list.completedTodoCount === 0) {
+  const handleRenameList = async () => {
+    if (isLoading) {
       return;
     }
 
+    if (!isOnline) {
+      setErrorMessage(t.common.offlineAction);
+      setListTitleDraft(null);
+      return;
+    }
+
+    if (!normalizedDraftTitle) {
+      setListTitleDraft(null);
+      return;
+    }
+
+    if (normalizedDraftTitle === normalizedActiveListTitle) {
+      setListTitleDraft(null);
+      return;
+    }
+
+    setIsLoading(true);
+    clearErrorMessage();
+
+    try {
+      await renameList({ listId: list._id, title: normalizedDraftTitle });
+      setListTitleDraft(null);
+    } catch (error) {
+      setUnknownErrorMessage(error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleUpdateListEmoji = async (emoji: string) => {
+    if (isLoading) {
+      return;
+    }
+
+    if (!isOnline) {
+      setErrorMessage(t.common.offlineAction);
+      setListEmojiDraft(null);
+      return;
+    }
+
+    const normalizedEmoji = emoji.trim();
+
+    setListEmojiDraft(normalizedEmoji);
+
+    if (normalizedEmoji === normalizedActiveListEmoji) {
+      setListEmojiDraft(null);
+      return;
+    }
+
+    setIsLoading(true);
+    clearErrorMessage();
+
+    try {
+      await updateListEmoji({ listId: list._id, emoji: normalizedEmoji });
+      setListEmojiDraft(null);
+    } catch (error) {
+      setListEmojiDraft(null);
+      setUnknownErrorMessage(error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const confirmDelete = () => {
+    setMenuOpen(false);
     openModal("confirm", {
-      title: t.lists.clearCompleted,
-      message: t.lists.clearCompletedMessage(
-        list.completedTodoCount,
-        list.title,
-      ),
-      confirmText: t.lists.clearCompletedConfirm,
-      cancelText: t.lists.clearCompletedCancel,
+      title: t.lists.deleteTitle,
+      message: t.lists.deleteMessage(list.title),
+      confirmText: t.lists.deleteConfirm,
+      cancelText: t.lists.deleteCancel,
       variant: "danger",
       onConfirm: async () => {
-        setIsLoading(true);
         clearErrorMessage();
-
         try {
-          await clearCompletedTodos({ listId: list._id });
+          await deleteList({ listId: list._id });
+          onDeleted();
         } catch (error) {
           setUnknownErrorMessage(error);
           throw error;
-        } finally {
-          setIsLoading(false);
         }
       },
     });
   };
 
-  const handleUncheckCompleted = () => {
-    if (list.completedTodoCount === 0) {
-      return;
-    }
-
-    openModal("confirm", {
-      title: t.lists.uncheckCompleted,
-      message: t.lists.uncheckCompletedMessage(
-        list.completedTodoCount,
-        list.title,
-      ),
-      confirmText: t.lists.uncheckCompletedConfirm,
-      cancelText: t.lists.uncheckCompletedCancel,
-      variant: "secondary",
-      onConfirm: async () => {
-        setIsLoading(true);
-        clearErrorMessage();
-
-        try {
-          await uncheckCompletedTodos({ listId: list._id });
-        } catch (error) {
-          setUnknownErrorMessage(error);
-          throw error;
-        } finally {
-          setIsLoading(false);
-        }
-      },
-    });
-  };
+  const visibleListTitle = listTitleDraft ?? list.title;
+  const visibleListEmoji = listEmojiDraft ?? list.emoji ?? "";
+  const normalizedDraftTitle = visibleListTitle.trim();
+  const normalizedActiveListTitle = list.title.trim();
+  const normalizedActiveListEmoji = list.emoji?.trim() ?? "";
 
   return (
-    <header className="w-full border-b border-border bg-card/55 px-4 py-3">
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-2 lg:flex-1 lg:flex-row lg:items-center">
-          <div className="flex min-w-0 items-center gap-2 justify-between flex-1">
-            <div className="flex items-center gap-2 min-w-0">
-              <TodoSidebarToggle placement="floating" />
-            </div>
+    <header className="@container/header flex h-13 shrink-0 items-center border-b bg-card/55 px-1.5 pointer-fine:px-2">
+      <TodoSidebarToggle placement="floating" />
 
-            <div className="flex shrink-0 items-center gap-2">
-              <TodoListInviteActions key={list._id} list={list} />
-              {list.kind === "recipe" ? null : (
-                <>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-mobile-lg"
-                        disabled={
-                          !isOnline ||
-                          list.completedTodoCount === 0 ||
-                          isLoading
-                        }
-                        onClick={handleUncheckCompleted}
-                        className="bg-card"
-                        aria-label={
-                          isLoading
-                            ? t.lists.uncheckingCompleted
-                            : t.lists.uncheckCompleted
-                        }
-                      >
-                        <RotateCcw className="size-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent sideOffset={8}>
-                      {isLoading
-                        ? t.lists.uncheckingCompleted
-                        : t.lists.uncheckCompleted}
-                    </TooltipContent>
-                  </Tooltip>
+      <TodoListEmojiPicker
+        value={visibleListEmoji}
+        ariaLabel={t.lists.emoji}
+        onEmojiChange={(emoji) => {
+          void handleUpdateListEmoji(emoji);
+        }}
+        disabled={!isOnline || isLoading}
+        className="border-none bg-transparent shadow-none dark:bg-transparent pointer-fine:size-8"
+      />
 
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-mobile-lg"
-                        disabled={
-                          !isOnline ||
-                          list.completedTodoCount === 0 ||
-                          isLoading
-                        }
-                        onClick={handleClearCompleted}
-                        aria-label={
-                          isLoading
-                            ? t.lists.clearingCompleted
-                            : t.lists.clearCompleted
-                        }
-                        className="text-destructive hover:text-destructive bg-card"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent sideOffset={8}>
-                      {isLoading
-                        ? t.lists.clearingCompleted
-                        : t.lists.clearCompleted}
-                    </TooltipContent>
-                  </Tooltip>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          titleRef.current?.blur();
+        }}
+        className="flex min-w-0 flex-1 items-center gap-2 pointer-fine:pl-1"
+      >
+        <Input
+          ref={titleRef}
+          aria-label={t.lists.name}
+          value={visibleListTitle}
+          disabled={!isOnline || isLoading}
+          onBlur={handleRenameList}
+          onChange={(event) => {
+            const title = event.target.value;
+            setListTitleDraft(title);
+          }}
+          className="h-11 min-w-8 field-sizing-content w-auto truncate rounded-sm border-none bg-transparent! px-0 text-[17px]! font-semibold tracking-tight pointer-fine:h-8 focus-visible:ring-2"
+        />
+        {list.kind !== "recipe" && (
+          <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground @md/header:inline">
+            {t.lists.openCount(list.openTodoCount)}
+          </span>
+        )}
+      </form>
+      <div className="hidden @md/header:block">
+        <TodoListMembersPopover
+          listId={list._id}
+          memberCount={list.memberCount}
+        />
       </div>
+      {list.isOwner && <TodoListInviteActions list={list} />}
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-mobile"
+            aria-label={t.lists.actions}
+          >
+            <Ellipsis className="size-5" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="w-56 gap-0 p-1.5"
+          onCloseAutoFocus={(event) => {
+            if (document.activeElement === titleRef.current) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="mobile"
+            disabled={!isOnline || isLoading}
+            className="justify-start"
+            onClick={() => {
+              setMenuOpen(false);
+              titleRef.current?.focus();
+              titleRef.current?.select();
+            }}
+          >
+            <Pencil /> {t.lists.rename}
+          </Button>
+          <TodoListMembersPopover
+            listId={list._id}
+            memberCount={list.memberCount}
+            showLabel
+          />
+          {list.isOwner && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="mobile"
+              disabled={!isOnline}
+              onClick={confirmDelete}
+              className="justify-start text-destructive hover:text-destructive"
+            >
+              <Trash2 /> {t.lists.deleteConfirm}
+            </Button>
+          )}
+        </PopoverContent>
+      </Popover>
     </header>
   );
 }
