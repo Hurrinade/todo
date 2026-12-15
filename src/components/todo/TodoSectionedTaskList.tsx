@@ -228,14 +228,10 @@ export function TodoSectionedTaskList({
           });
         }}
         onDragEnd={(event) => {
-          if (!isOnline) {
-            return;
-          }
-
           isDraggingRef.current = false;
           const sourceData = getSortableData(event.operation.source);
 
-          if (event.canceled) {
+          if (event.canceled || !isOnline) {
             todoDragRef.current = null;
             setOrderedSections(sections);
             setSectionTodoMap(buildSectionTodoMap(sections, todos));
@@ -297,6 +293,7 @@ export function TodoSectionedTaskList({
 
           if (!shouldPersist) {
             todoDragRef.current = null;
+            setSectionTodoMap(buildSectionTodoMap(sections, todos));
             return;
           }
 
@@ -442,46 +439,28 @@ function getTargetLocation(
 
     return {
       sectionId: targetData.sectionId,
-      bucketIndex: getOtherTodos(
-        sectionTodoMap,
-        targetData.sectionId,
-        activeTodo._id,
-      ).length,
+      bucketIndex: sectionTodoMap[targetData.sectionId]?.length ?? 0,
     };
+  }
+
+  if (targetData.todoId === activeTodo._id) {
+    return null;
   }
 
   const targetSectionId = findSectionIdForTodo(
     sectionTodoMap,
     targetData.todoId,
   );
-
   if (!targetSectionId) {
     return null;
   }
 
-  const otherTodos = getOtherTodos(
-    sectionTodoMap,
-    targetSectionId,
-    activeTodo._id,
-  );
-  const targetIndex = otherTodos.findIndex(
-    (todo) => todo._id === targetData.todoId,
-  );
-
+  // Use the target's slot before removing the source. On downward moves
+  // removing it first would shift the destination up by one.
   return {
     sectionId: targetSectionId,
-    bucketIndex: targetIndex >= 0 ? targetIndex : otherTodos.length,
+    bucketIndex: getTodoBucketIndex(sectionTodoMap, targetData.todoId),
   };
-}
-
-function getOtherTodos(
-  sectionTodoMap: Record<string, TodoListItem[]>,
-  sectionId: TodoSection["_id"],
-  activeTodoId: TodoListItem["_id"],
-) {
-  return (sectionTodoMap[sectionId] ?? []).filter(
-    (todo) => todo._id !== activeTodoId,
-  );
 }
 
 function moveTodoInSectionMap(

@@ -25,6 +25,7 @@ export const create = mutation({
     emoji: v.optional(v.string()),
     kind: todoListKindValidator,
   },
+  returns: v.id("todoLists"),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
 
@@ -39,6 +40,7 @@ export const createForUser = internalMutation({
     emoji: v.optional(v.string()),
     kind: todoListKindValidator,
   },
+  returns: v.id("todoLists"),
   handler: (ctx, args) => createTodoList(ctx, args.userId, args),
 });
 
@@ -104,14 +106,19 @@ export const reorder = mutation({
   args: {
     listIds: v.array(v.id("todoLists")),
   },
-  handler: async (ctx, args) => {
+  returns: v.null(),
+  handler: async (ctx, { listIds }) => {
     const userId = await requireAppUserId(ctx);
-    const todoListUsers = await ctx.db
+    const memberships = await ctx.db
       .query("todoListUsers")
       .withIndex("by_user_id", (q) => q.eq("userId", userId))
-      .collect();
+      .take(listIds.length + 1);
+    const positions = new Map(listIds.map((id, index) => [id, index]));
 
-    if (todoListUsers.length !== args.listIds.length) {
+    if (
+      memberships.length !== listIds.length ||
+      positions.size !== listIds.length
+    ) {
       throw appError(
         "conflict",
         "Todo list order is out of date.",
@@ -119,29 +126,21 @@ export const reorder = mutation({
       );
     }
 
-    const todoListIds = new Set(
-      todoListUsers.map((todoListUser) => todoListUser.listId),
-    );
-
-    for (const listId of args.listIds) {
-      if (!todoListIds.has(listId)) {
-        throw appError(
-          "invalid_input",
-          "Todo list order contains an invalid item.",
-        );
-      }
-    }
-
-    const now = Date.now();
-
     await Promise.all(
-      args.listIds.map((listId, index) =>
-        ctx.db.patch(listId, {
-          order: index,
-          updatedAt: now,
-        }),
-      ),
+      memberships.map(async (membership) => {
+        const order = positions.get(membership.listId);
+        if (order === undefined) {
+          throw appError(
+            "invalid_input",
+            "Todo list order contains an invalid item.",
+          );
+        }
+        if (membership.order !== order) {
+          await ctx.db.patch(membership._id, { order });
+        }
+      }),
     );
+    return null;
   },
 });
 
@@ -166,11 +165,6 @@ async function createTodoList(
       "Your account identity changed. Retry this request.",
     );
   }
-  const existingLists = await ctx.db
-    .query("todoLists")
-    .withIndex("by_user_id", (q) => q.eq("userId", userId))
-    .collect();
-  const nextOrder = existingLists.length > 0 ? existingLists.length - 1 : 0;
   const now = Date.now();
   const emoji = normalizeTodoListEmoji(args.emoji ?? "");
 
@@ -179,7 +173,6 @@ async function createTodoList(
     emoji: emoji || undefined,
     kind: args.kind,
     userId,
-    order: nextOrder,
     openTodoCount: 0,
     completedTodoCount: 0,
     memberCount: 1,

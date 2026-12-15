@@ -14,7 +14,7 @@ type TodoComposerProps = {
   isOnline: boolean;
   onTitleChange: (title: string) => void;
   /** Returns whether the todo was submitted. */
-  onCreateTodo: (event: React.SubmitEvent) => boolean;
+  onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
   onSubmitted?: () => void;
   /** Recipe lists take a link or a recipe name instead of a todo title. */
   variant?: "todo" | "recipe";
@@ -125,7 +125,7 @@ export function TodoComposer({
           id="new-todo-title-feedback"
           role={feedback ? "alert" : undefined}
           className={cn(
-            "text-xs",
+            "wrap-anywhere text-xs",
             feedback ? "text-destructive" : "text-muted-foreground",
           )}
         >

@@ -43,6 +43,8 @@ import {
   toggleTodoOptimistically,
 } from "@/utils";
 
+type Draft = { title: string; error?: string };
+
 export function TodoWorkspace({
   activeListId,
   detailPanel,
@@ -74,11 +76,12 @@ export function TodoWorkspace({
 
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const [newTodoTitle, setNewTodoTitle] = useState("");
-  const [createTodoError, setCreateTodoError] = useState<string | null>(null);
-  const titleEditVersion = useRef(0);
-
+  const [drafts, setDrafts] = useState<Record<string, Draft[]>>({});
   const activeList = getActiveList(lists, activeListId);
+  const [current, waiting] = activeList ? (drafts[activeList._id] ?? []) : [];
+  const newTodoTitle = current?.title ?? "";
+  const createTodoError =
+    current?.error ?? (waiting ? `${waiting.error} “${waiting.title}”` : null);
 
   const errorMessage = useTodoErrorStore((state) => state.errorMessage);
   const clearErrorMessage = useTodoErrorStore(
@@ -104,9 +107,9 @@ export function TodoWorkspace({
   const sections = useMemo(() => sectionResult ?? [], [sectionResult]);
   const openTodos = useMemo(() => openTodoResult ?? [], [openTodoResult]);
 
-  // Clears the composer right away; the optimistic update shows the todo
-  // instantly. On failure the title is restored unless the user typed again.
-  const handleCreateTodo = (event: React.SubmitEvent) => {
+  // Each list keeps its own draft. Failed submissions wait behind the
+  // current text and return to the input as soon as it is submitted.
+  const handleCreateTodo = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const submittedTitle = newTodoTitle.trim();
@@ -124,17 +127,14 @@ export function TodoWorkspace({
       return false;
     }
 
-    setCreateTodoError(null);
     clearErrorMessage();
-    titleEditVersion.current += 1;
-    const submittedEditVersion = titleEditVersion.current;
-    setNewTodoTitle("");
-
     const listId = activeList._id;
+    setDrafts((prev) => ({ ...prev, [listId]: prev[listId].slice(1) }));
+    const form = event.currentTarget;
     const request = isRecipeList
       ? createRecipe({ listId, text: submittedTitle }).then((result) => {
           // A recipe typed by hand opens so it can be written in.
-          if (result.kind === "manual") {
+          if (result.kind === "manual" && form.isConnected) {
             void navigate(`/home/todos/${result.todoId}`, {
               state: { selectedListId: listId },
             });
@@ -146,23 +146,30 @@ export function TodoWorkspace({
         });
 
     request.catch((error: unknown) => {
-      if (titleEditVersion.current === submittedEditVersion) {
-        setNewTodoTitle(submittedTitle);
-        setCreateTodoError(
-          isRecipeList
-            ? (translateAppError(error, t) ?? t.recipe.saveFailed)
-            : t.todos.addFailed,
-        );
-      }
+      const failed = {
+        title: submittedTitle,
+        error: isRecipeList
+          ? (translateAppError(error, t) ?? t.recipe.saveFailed)
+          : t.todos.addFailed,
+      };
+      setDrafts((prev) => ({
+        ...prev,
+        [listId]: [...prev[listId], failed],
+      }));
     });
 
     return true;
   };
 
   const handleNewTodoTitleChange = (title: string) => {
-    titleEditVersion.current += 1;
-    setNewTodoTitle(title);
-    setCreateTodoError(null);
+    if (!activeList) {
+      return;
+    }
+    const listId = activeList._id;
+    setDrafts((prev) => {
+      const queued = prev[listId]?.slice(1) ?? [];
+      return { ...prev, [listId]: title ? [{ title }, ...queued] : queued };
+    });
     clearErrorMessage();
   };
 
@@ -341,7 +348,7 @@ type TodoWorkspaceContentProps = {
   isOnline: boolean;
   newTodoTitle: string;
   onCreateSection: (title: string) => Promise<void>;
-  onCreateTodo: (event: React.SubmitEvent) => boolean;
+  onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
   onDeleteTodo: (todoId: TodoListItem["_id"]) => Promise<void>;
   onMoveTodo: (
     todoId: TodoListItem["_id"],
@@ -412,7 +419,7 @@ function TodoWorkspaceContent({
             >
               <div className="flex flex-col gap-4 px-2 py-3">
                 {activeList.kind === "recipe" ? (
-                  <RecipeList listId={activeList._id} />
+                  <RecipeList key={activeList._id} listId={activeList._id} />
                 ) : openTodoResult === undefined ? (
                   <div className="flex min-h-40 items-center justify-center rounded-lg border border-border bg-card/55 text-sm text-muted-foreground">
                     {t.todos.loading}
@@ -453,6 +460,7 @@ function TodoWorkspaceContent({
 
             <div className="sticky bottom-0 left-0 right-0 z-20 min-w-0 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
               <TodoComposer
+                key={activeList._id}
                 title={newTodoTitle}
                 createError={createTodoError}
                 isOnline={isOnline}

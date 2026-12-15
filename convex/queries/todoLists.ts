@@ -1,5 +1,8 @@
+import { doc } from "convex-helpers/validators";
 import { v } from "convex/values";
 
+import schema from "../schema";
+import { getAccessibleLists } from "../shared/todoLists";
 import { query } from "../_generated/server";
 import {
   getProfileByOwnerId,
@@ -9,20 +12,10 @@ import {
 
 export const list = query({
   args: {},
+  returns: v.array(doc(schema, "todoLists")),
   handler: async (ctx) => {
     const userId = await getAppUserId(ctx);
-    if (!userId) return [];
-    const memberships = await ctx.db
-      .query("todoListUsers")
-      .withIndex("by_user_id", (q) => q.eq("userId", userId))
-      .collect();
-    const lists = await Promise.all(
-      memberships.map((membership) => ctx.db.get(membership.listId)),
-    );
-    const accessibleLists = lists.filter(
-      (list): list is NonNullable<typeof list> => list !== null,
-    );
-    return accessibleLists.sort(compareTodoLists);
+    return userId ? getAccessibleLists(ctx, userId) : [];
   },
 });
 
@@ -54,37 +47,6 @@ export const members = query({
       .sort(compareMembers);
   },
 });
-
-function compareTodoLists(
-  firstList: {
-    _creationTime: number;
-    order?: number;
-    updatedAt: number;
-  },
-  secondList: {
-    _creationTime: number;
-    order?: number;
-    updatedAt: number;
-  },
-) {
-  if (firstList.order !== undefined && secondList.order !== undefined) {
-    return firstList.order - secondList.order;
-  }
-
-  if (firstList.order !== undefined) {
-    return -1;
-  }
-
-  if (secondList.order !== undefined) {
-    return 1;
-  }
-
-  if (firstList.updatedAt !== secondList.updatedAt) {
-    return secondList.updatedAt - firstList.updatedAt;
-  }
-
-  return secondList._creationTime - firstList._creationTime;
-}
 
 function compareMembers(
   firstMember: {

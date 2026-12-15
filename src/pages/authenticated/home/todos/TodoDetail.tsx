@@ -20,13 +20,12 @@ import type {
 import { renameTodoOptimistically } from "@/utils";
 
 export default function TodoDetail() {
-  const { detail, onClose, presentation } =
+  const { detail, noteDrafts, onClose, presentation } =
     useOutletContext<TodoDetailRouteContext>();
   const isOnline = useNetworkStore((state) => state.isOnline);
   const renameTodo = useMutation(
     api.mutations.todos.rename,
   ).withOptimisticUpdate(renameTodoOptimistically);
-  const updateDescription = useMutation(api.mutations.todos.updateDescription);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const t = useT();
 
@@ -65,23 +64,7 @@ export default function TodoDetail() {
         throw error;
       }
     },
-    onUpdateDescription: async (description) => {
-      setErrorMessage(null);
-
-      if (!isOnline) {
-        setErrorMessage(t.common.offlineAction);
-        throw new Error(t.common.offlineAction);
-      }
-
-      try {
-        await updateDescription({ todoId: detail.todo._id, description });
-      } catch (error) {
-        setErrorMessage(
-          translateAppError(error, t) ?? t.common.somethingWentWrong,
-        );
-        throw error;
-      }
-    },
+    noteDrafts,
     presentation,
   } satisfies TodoDetailViewProps;
 

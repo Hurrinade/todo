@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { compareValues, v } from "convex/values";
 
 import { internalMutation, mutation } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -197,7 +197,12 @@ export const updateDescription = mutation({
   args: {
     todoId: v.id("todos"),
     description: v.optional(todoNoteContentValidator),
+    // Older clients omit the precondition. Null means the note was empty.
+    expectedDescription: v.optional(
+      v.union(todoNoteContentValidator, v.null()),
+    ),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
     const todo = await ctx.db.get(args.todoId);
@@ -208,10 +213,18 @@ export const updateDescription = mutation({
 
     await requireListAccess(ctx, todo.listId, userId);
 
+    if (
+      args.expectedDescription !== undefined &&
+      compareValues(todo.description ?? null, args.expectedDescription) !== 0
+    ) {
+      throw appError("conflict", "This note has changed.", "noteChanged");
+    }
+
     await ctx.db.patch(args.todoId, {
       description: normalizeTodoDescription(args.description),
       updatedAt: Date.now(),
     });
+    return null;
   },
 });
 

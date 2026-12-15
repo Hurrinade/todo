@@ -27,6 +27,7 @@ export const APP_ERROR_KEYS = [
   "titleRequired",
   "titleTooLong",
   "descriptionTooLong",
+  "noteChanged",
   "recipeNotFound",
   "recipeExists",
   "recipeWrongList",
