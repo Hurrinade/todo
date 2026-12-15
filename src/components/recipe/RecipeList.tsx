@@ -60,7 +60,7 @@ export function RecipeList({ listId }: RecipeListProps) {
 
   return (
     <div className="@container flex flex-col gap-3">
-      {recipes.length >= SEARCH_MIN_RECIPES ? (
+      {recipes.length >= SEARCH_MIN_RECIPES || search ? (
         <div className="relative px-1">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input

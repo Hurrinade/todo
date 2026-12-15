@@ -56,7 +56,7 @@ export function RecipeDetailView({
   errorMessage,
   onClose,
   onRenameTodo,
-  onUpdateDescription,
+  noteDrafts,
   presentation,
 }: RecipeDetailViewProps) {
   const { todo } = detail;
@@ -205,11 +205,7 @@ export function RecipeDetailView({
           <label htmlFor="todo-description" className={RECIPE_SECTION_HEADING}>
             {t.recipe.notes}
           </label>
-          <TodoNoteEditor
-            key={`${todo._id}-${JSON.stringify(todo.description ?? null)}`}
-            description={todo.description}
-            onUpdateDescription={onUpdateDescription}
-          />
+          <TodoNoteEditor key={todo._id} todo={todo} noteDrafts={noteDrafts} />
         </section>
 
         {recipe.importedAt && recipe.sourceUrl ? (

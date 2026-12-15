@@ -36,6 +36,7 @@ import type * as shared_mcpKeys from "../shared/mcpKeys.js";
 import type * as shared_recipe from "../shared/recipe.js";
 import type * as shared_todo from "../shared/todo.js";
 import type * as shared_todoListStats from "../shared/todoListStats.js";
+import type * as shared_todoLists from "../shared/todoLists.js";
 import type * as shared_todoOrder from "../shared/todoOrder.js";
 import type * as shared_todoRecord from "../shared/todoRecord.js";
 import type * as system_identityLinks from "../system/identityLinks.js";
@@ -80,6 +81,7 @@ declare const fullApi: ApiFromModules<{
   "shared/recipe": typeof shared_recipe;
   "shared/todo": typeof shared_todo;
   "shared/todoListStats": typeof shared_todoListStats;
+  "shared/todoLists": typeof shared_todoLists;
   "shared/todoOrder": typeof shared_todoOrder;
   "shared/todoRecord": typeof shared_todoRecord;
   "system/identityLinks": typeof system_identityLinks;

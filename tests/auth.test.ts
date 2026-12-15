@@ -6,6 +6,10 @@ import { Webhook } from "svix";
 
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
+import {
+  createTodoNoteContent,
+  createTodoTitleContent,
+} from "../convex/shared/todo";
 import betterAuthSchema from "../convex/betterAuth/schema";
 import { authenticateMcpRequest } from "../convex/mcp/auth";
 import {
@@ -193,6 +197,97 @@ function callMcp(t: Fixture, token: string) {
     }),
   });
 }
+
+describe("shared lists", () => {
+  test("sorting shared lists only changes the current member's sidebar and MCP order", async () => {
+    const { t, owned, shared } = await setup();
+    const { actor } = await finishEmail(t);
+    const { actor: guest } = await finishEmail(t, "guest@example.test");
+    const create = (title: string) =>
+      actor.mutation(api.mutations.todoLists.create, {
+        title,
+        kind: "regular",
+      });
+    const first = await create("First");
+    const second = await create("Second");
+    const third = await create("Third");
+    await actor.mutation(api.mutations.todoLists.remove, { listId: second });
+    const fourth = await create("Fourth");
+    const positions = await t.run(async (ctx) => {
+      const memberships = await ctx.db
+        .query("todoListUsers")
+        .withIndex("by_user_id", (q) => q.eq("userId", "user_legacy_marko"))
+        .collect();
+      return memberships
+        .filter((m) => m.order !== undefined)
+        .map((m) => m.order);
+    });
+    expect(positions).toEqual([0, 2, 3]);
+
+    for (const listId of [first, third]) {
+      const invite = await actor.mutation(api.mutations.todoInvites.create, {
+        listId,
+      });
+      const retry = await actor.mutation(api.mutations.todoInvites.create, {
+        listId,
+      });
+      expect(retry.token).toBe(invite.token);
+      expect(retry.expiresAt).toBe(invite.expiresAt);
+      await guest.mutation(api.mutations.todoInvites.accept, {
+        token: invite.token,
+      });
+    }
+    const listIds = [third, shared, first, owned, fourth];
+    await actor.mutation(api.mutations.todoLists.reorder, { listIds });
+    await expect(
+      actor.mutation(api.mutations.todoLists.reorder, {
+        listIds: [first, first, shared, third, fourth],
+      }),
+    ).rejects.toThrow();
+    expect(
+      (await actor.query(api.queries.todoLists.list, {})).map((l) => l._id),
+    ).toEqual(listIds);
+    expect(
+      (await guest.query(api.queries.todoLists.list, {})).map((l) => l._id),
+    ).toEqual([first, third]);
+    const records = await t.query(internal.mcp.queries.listTodoLists, {
+      userId: "user_legacy_marko",
+    });
+    expect(records.map((r) => r.list._id)).toEqual(listIds);
+  });
+
+  test("a stale save cannot overwrite a note changed while the editor was open", async () => {
+    const { t, owned } = await setup();
+    const { actor } = await finishEmail(t);
+    const todoId = await actor.mutation(api.mutations.todos.create, {
+      listId: owned,
+      title: createTodoTitleContent("Route"),
+    });
+    const saved = createTodoNoteContent("Lake trail");
+    await actor.mutation(api.mutations.todos.updateDescription, {
+      todoId,
+      expectedDescription: null,
+      description: saved,
+    });
+    await expect(
+      actor.mutation(api.mutations.todos.updateDescription, {
+        todoId,
+        expectedDescription: null,
+        description: createTodoNoteContent("Old trail"),
+      }),
+    ).rejects.toThrow(/noteChanged/);
+    expect(
+      (await actor.query(api.queries.todos.get, { todoId }))?.todo.description,
+    ).toEqual(saved);
+    await actor.mutation(api.mutations.todos.updateDescription, {
+      todoId,
+      expectedDescription: saved,
+    });
+    expect(
+      (await actor.query(api.queries.todos.get, { todoId }))?.todo.description,
+    ).toBeUndefined();
+  });
+});
 
 describe("native account cutover", () => {
   test("only a browser-bound code recovers an existing verified account and its access", async () => {

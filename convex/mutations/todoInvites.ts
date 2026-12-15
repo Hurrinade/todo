@@ -4,6 +4,7 @@ import { v } from "convex/values";
 
 import { requireAppUserId, requireOwnerListAccess } from "../shared/auth";
 import { appError, notFoundError } from "../shared/errors";
+import { addListMember } from "../shared/todoLists";
 import { updateTodoListStats } from "../shared/todoListStats";
 
 const INVITE_EXPIRATION_MS = 30 * 60 * 1000;
@@ -12,18 +13,37 @@ export const create = mutation({
   args: {
     listId: v.id("todoLists"),
   },
+  returns: v.object({
+    inviteId: v.id("todoListInvites"),
+    token: v.string(),
+    expiresAt: v.number(),
+    listId: v.id("todoLists"),
+  }),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
     await requireOwnerListAccess(ctx, args.listId, userId);
 
-    const existingInvites = await ctx.db
+    // Copying again (including after a clipboard failure) must not revoke
+    // a link that someone is already using or extend its original lifetime.
+    const existing = await ctx.db
       .query("todoListInvites")
       .withIndex("by_list_id", (q) => q.eq("listId", args.listId))
-      .collect();
+      .order("desc")
+      .first();
 
-    for (const invite of existingInvites) {
-      await ctx.db.delete(invite._id);
+    if (
+      existing &&
+      existing.expiresAt > Date.now() &&
+      existing.createdByUserId === userId
+    ) {
+      return {
+        inviteId: existing._id,
+        token: existing.token,
+        expiresAt: existing.expiresAt,
+        listId: existing.listId,
+      };
     }
+    if (existing) await ctx.db.delete(existing._id);
 
     const token = crypto.randomUUID();
     const expiresAt = Date.now() + INVITE_EXPIRATION_MS;
@@ -56,6 +76,7 @@ export const accept = mutation({
   args: {
     token: v.string(),
   },
+  returns: v.object({ listId: v.id("todoLists") }),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
     const invite = await ctx.db
@@ -91,10 +112,7 @@ export const accept = mutation({
       .unique();
 
     if (!existingMembership) {
-      await ctx.db.insert("todoListUsers", {
-        listId: list._id,
-        userId,
-      });
+      await addListMember(ctx, list._id, userId);
       await updateTodoListStats(ctx, list._id, { memberDelta: 1 });
     }
 

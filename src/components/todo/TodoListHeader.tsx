@@ -108,7 +108,7 @@ export function TodoListHeader({ list }: TodoListHeaderProps) {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <TodoListInviteActions list={list} />
+              <TodoListInviteActions key={list._id} list={list} />
               {list.kind === "recipe" ? null : (
                 <>
                   <Tooltip>

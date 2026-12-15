@@ -3,18 +3,22 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex/react";
 import { Suspense, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { createStore } from "zustand";
 
 import { TodoWorkspace } from "@/components/todo/TodoWorkspace";
 import { Spinner } from "@/components/ui/spinner";
 import { useT } from "@/hooks";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type {
+  NoteDrafts,
   TodoDetailRouteContext,
   TodoListSummary,
   TodoWorkspaceLocationState,
 } from "@/types";
 
 export default function Home() {
+  // Keep unsaved notes through detail navigation, scoped to this signed-in workspace.
+  const [noteDrafts] = useState(() => createStore<NoteDrafts>(() => ({})));
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -63,6 +67,7 @@ export default function Home() {
         context={
           {
             detail,
+            noteDrafts,
             onClose: closeDetail,
             presentation: isMobile ? "page" : "panel",
           } satisfies TodoDetailRouteContext

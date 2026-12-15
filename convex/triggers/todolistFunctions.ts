@@ -4,6 +4,7 @@ import {
 } from "../_generated/server";
 import type { DataModel } from "../_generated/dataModel";
 import { Triggers } from "convex-helpers/server/triggers";
+import { addListMember } from "../shared/todoLists";
 import { deleteListTodos } from "../system/todoBatches";
 import {
   customCtx,
@@ -17,10 +18,7 @@ const triggers = new Triggers<DataModel>();
 triggers.register("todoLists", async (ctx, change) => {
   if (change.operation === "insert") {
     const newList = change.newDoc;
-    await ctx.db.insert("todoListUsers", {
-      listId: newList._id,
-      userId: newList.userId,
-    });
+    await addListMember(ctx, newList._id, newList.userId);
   }
 
   if (change.operation === "delete") {

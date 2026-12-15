@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
 import { requireListAccess } from "../shared/auth";
 import { appError, notFoundError, requireId } from "../shared/errors";
+import { getAccessibleLists } from "../shared/todoLists";
 import { getTodoRecord } from "../shared/todoRecord";
 
 export const listTodoLists = internalQuery({
@@ -116,20 +117,6 @@ export const getTodo = internalQuery({
   },
 });
 
-async function getAccessibleLists(ctx: QueryCtx, userId: string) {
-  const memberships = await ctx.db
-    .query("todoListUsers")
-    .withIndex("by_user_id", (q) => q.eq("userId", userId))
-    .collect();
-  const lists = await Promise.all(
-    memberships.map((membership) => ctx.db.get(membership.listId)),
-  );
-
-  return lists
-    .filter((list): list is Doc<"todoLists"> => list !== null)
-    .sort(compareLists);
-}
-
 async function resolveTodoLists(
   ctx: QueryCtx,
   args: {
@@ -181,26 +168,6 @@ function parseListTodosCursor(lists: Doc<"todoLists">[], cursor: string) {
   }
 
   return { listIndex, cursor: cursor.slice(separatorIndex + 1) || null };
-}
-
-function compareLists(first: Doc<"todoLists">, second: Doc<"todoLists">) {
-  if (first.order !== undefined && second.order !== undefined) {
-    return first.order - second.order;
-  }
-
-  if (first.order !== undefined) {
-    return -1;
-  }
-
-  if (second.order !== undefined) {
-    return 1;
-  }
-
-  if (first.updatedAt !== second.updatedAt) {
-    return second.updatedAt - first.updatedAt;
-  }
-
-  return second._creationTime - first._creationTime;
 }
 
 function compareSections(

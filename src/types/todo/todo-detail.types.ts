@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StoreApi } from "zustand";
 
 import type {
   TodoDetail,
@@ -11,7 +12,18 @@ import type {
 
 export type TodoDetailPresentation = "page" | "panel";
 
+export type NoteDraft = {
+  base: TodoNoteContent | undefined;
+  value: TodoNoteContent | undefined;
+  saving?: boolean;
+  saveAgain?: boolean;
+  error?: string;
+};
+
+export type NoteDrafts = Record<string, NoteDraft | undefined>;
+
 export type TodoDetailRouteContext = {
+  noteDrafts: StoreApi<NoteDrafts>;
   detail: TodoDetail | null | undefined;
   onClose: () => void;
   presentation: TodoDetailPresentation;
@@ -29,7 +41,7 @@ export type TodoDetailViewProps = {
   errorMessage: string | null;
   onClose: () => void;
   onRenameTodo: (title: TodoTitleContent) => Promise<void>;
-  onUpdateDescription: (description?: TodoNoteContent) => Promise<void>;
+  noteDrafts: StoreApi<NoteDrafts>;
   presentation: TodoDetailPresentation;
 };
 
@@ -38,8 +50,8 @@ export type RecipeDetailViewProps = TodoDetailViewProps & {
 };
 
 export type TodoNoteEditorProps = {
-  description?: TodoNoteContent;
-  onUpdateDescription: (description?: TodoNoteContent) => Promise<void>;
+  todo: TodoItem;
+  noteDrafts: StoreApi<NoteDrafts>;
 };
 
 export type TodoDetailUnavailableProps = {

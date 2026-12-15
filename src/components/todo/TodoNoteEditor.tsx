@@ -1,9 +1,15 @@
+import { api } from "@convex/_generated/api";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef } from "react";
+import { useMutation } from "convex/react";
+import { compareValues } from "convex/values";
+import { useEffect } from "react";
+import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
+import { translateAppError } from "@/i18n";
 import type { TodoNoteContent, TodoNoteEditorProps } from "@/types";
 import { useNetworkStore } from "@/stores";
 
@@ -13,16 +19,71 @@ const EMPTY_TODO_NOTE: TodoNoteContent = {
 };
 
 export function TodoNoteEditor({
-  description,
-  onUpdateDescription,
+  todo: { _id: todoId, description },
+  noteDrafts,
 }: TodoNoteEditorProps) {
   const isOnline = useNetworkStore((state) => state.isOnline);
-  const lastSavedDescriptionRef = useRef(description);
-  const isDirtyRef = useRef(false);
+  const updateDescription = useMutation(api.mutations.todos.updateDescription);
+  const draft = useStore(noteDrafts, (state) => state[todoId]);
   const t = useT();
+  const conflict = Boolean(
+    draft && !draft.saving && compareValues(draft.base, description) !== 0,
+  );
+
+  // Serialize blur saves. A response only acknowledges the exact text sent,
+  // even when the editor has since been closed or edited again.
+  async function save(overwrite = false) {
+    const current = noteDrafts.getState()[todoId];
+    if (!current) {
+      return;
+    }
+    if (current.saving) {
+      noteDrafts.setState({ [todoId]: { ...current, saveAgain: true } });
+      return;
+    }
+    if (!isOnline) {
+      noteDrafts.setState({
+        [todoId]: { ...current, error: t.common.offlineAction },
+      });
+      return;
+    }
+
+    const base = overwrite ? description : current.base;
+    const value = current.value;
+    noteDrafts.setState({ [todoId]: { base, value, saving: true } });
+    try {
+      await updateDescription({
+        todoId,
+        description: value,
+        expectedDescription: base ?? null,
+      });
+    } catch (error) {
+      const latest = noteDrafts.getState()[todoId];
+      if (latest) {
+        noteDrafts.setState({
+          [todoId]: {
+            base,
+            value: latest.value,
+            error:
+              translateAppError(error, t) ?? t.common.somethingWentWrongRetry,
+          },
+        });
+      }
+      return;
+    }
+    const latest = noteDrafts.getState()[todoId];
+    if (!latest || compareValues(latest.value, value) === 0) {
+      noteDrafts.setState({ [todoId]: undefined });
+    } else {
+      noteDrafts.setState({ [todoId]: { base: value, value: latest.value } });
+      if (latest.saveAgain) {
+        await save();
+      }
+    }
+  }
 
   const editor = useEditor({
-    content: description ?? EMPTY_TODO_NOTE,
+    content: (draft ? draft.value : description) ?? EMPTY_TODO_NOTE,
     editable: isOnline,
     extensions: [
       Placeholder.configure({
@@ -50,40 +111,36 @@ export function TodoNoteEditor({
         id: "todo-description",
       },
     },
-    onUpdate: () => {
-      isDirtyRef.current = true;
-    },
-    onBlur: async ({ editor: currentEditor }) => {
-      if (!isDirtyRef.current) {
-        return;
-      }
-
-      const previousDescription = lastSavedDescriptionRef.current;
-      const nextDescription = currentEditor.isEmpty
+    onUpdate: ({ editor: currentEditor }) => {
+      const previous = noteDrafts.getState()[todoId];
+      const value = currentEditor.isEmpty
         ? undefined
         : (currentEditor.getJSON() as TodoNoteContent);
-
-      isDirtyRef.current = false;
-
-      if (
-        JSON.stringify(nextDescription) === JSON.stringify(previousDescription)
-      ) {
-        return;
-      }
-
-      try {
-        await onUpdateDescription(nextDescription);
-        lastSavedDescriptionRef.current = nextDescription;
-      } catch {
-        if (!currentEditor.isDestroyed) {
-          currentEditor.commands.setContent(
-            previousDescription ?? EMPTY_TODO_NOTE,
-            { emitUpdate: false },
-          );
-        }
+      const base = previous ? previous.base : description;
+      noteDrafts.setState({
+        [todoId]:
+          !previous?.saving && compareValues(value, base) === 0
+            ? undefined
+            : { base, value, saving: previous?.saving },
+      });
+    },
+    onBlur: () => {
+      if (!conflict && !draft?.error) {
+        void save();
       }
     },
   });
+
+  // Sync external changes into a clean editor without remounting a local draft.
+  useEffect(() => {
+    if (!editor || draft || editor.isDestroyed) {
+      return;
+    }
+    const next = description ?? EMPTY_TODO_NOTE;
+    if (compareValues(editor.getJSON() as TodoNoteContent, next) !== 0) {
+      editor.commands.setContent(next, { emitUpdate: false });
+    }
+  }, [description, draft, editor]);
 
   useEffect(() => {
     if (!editor) {
@@ -94,7 +151,7 @@ export function TodoNoteEditor({
       editor.commands.blur();
     }
 
-    editor.setEditable(isOnline);
+    editor.setEditable(isOnline, false);
   }, [editor, isOnline]);
 
   return (
@@ -103,6 +160,37 @@ export function TodoNoteEditor({
       className="cursor-text rounded-lg border border-border bg-card/40 transition-colors hover:border-foreground/25 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:border-border dark:bg-card/30"
     >
       <EditorContent editor={editor} />
+      {conflict || draft?.error ? (
+        <div
+          className="flex flex-wrap items-center gap-2 px-3 pb-2 text-sm"
+          role="alert"
+        >
+          <span className="text-destructive">
+            {conflict ? t.errors.noteChanged : draft?.error}
+          </span>
+          <Button
+            type="button"
+            size="mobile"
+            variant="outline"
+            disabled={!isOnline}
+            onClick={() => void save(conflict)}
+          >
+            {conflict ? t.todos.saveMine : t.common.retry}
+          </Button>
+          {conflict && (
+            <Button
+              type="button"
+              size="mobile"
+              variant="ghost"
+              onClick={() => {
+                noteDrafts.setState({ [todoId]: undefined });
+              }}
+            >
+              {t.todos.useSaved}
+            </Button>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

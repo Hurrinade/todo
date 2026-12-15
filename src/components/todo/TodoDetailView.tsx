@@ -12,7 +12,7 @@ export function TodoDetailView({
   errorMessage,
   onClose,
   onRenameTodo,
-  onUpdateDescription,
+  noteDrafts,
   presentation,
 }: TodoDetailViewProps) {
   const { todo, list } = detail;
@@ -106,9 +106,9 @@ export function TodoDetailView({
               {t.todos.note}
             </label>
             <TodoNoteEditor
-              key={`${todo._id}-${JSON.stringify(todo.description ?? null)}`}
-              description={todo.description}
-              onUpdateDescription={onUpdateDescription}
+              key={todo._id}
+              todo={todo}
+              noteDrafts={noteDrafts}
             />
           </div>
         </section>

@@ -83,8 +83,10 @@ export default defineSchema({
   todoListUsers: defineTable({
     listId: v.id("todoLists"),
     userId: v.string(),
+    order: v.optional(v.number()),
   })
     .index("by_user_id", ["userId"])
+    .index("by_user_id_and_order", ["userId", "order"])
     .index("by_list_id", ["listId"])
     .index("by_list_id_and_user_id", ["listId", "userId"]),
   todoListInvites: defineTable({
