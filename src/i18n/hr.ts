@@ -206,7 +206,6 @@ export const hr: Messages = {
     addFailed: "Zadatak nije dodan. Pokušajte ponovno.",
     completedCount: (total: number) => `Završeno ${total}`,
     loadingCompleted: "Učitavam završene zadatke",
-    showMoreCompleted: "Prikaži još završenih",
     completedLoadFailed: "Završeni zadaci nisu učitani.",
     delete: "Obriši zadatak",
     actions: "Radnje zadatka",

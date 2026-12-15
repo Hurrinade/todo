@@ -7,8 +7,8 @@ import type { TodoListItem } from "@/types";
 const COMPLETED_TODO_PAGE_SIZE = 40;
 
 /**
- * Completed todos of a list, newest first, in pages of 40. Regular and
- * sectioned lists share it, so toggle optimistic updates reach both.
+ * Completed todos of a regular list, newest first, in pages of 40. Sectioned
+ * lists show checked todos in place from listSectioned instead.
  */
 export function useCompletedTodos(
   listId: TodoListItem["listId"],

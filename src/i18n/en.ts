@@ -196,7 +196,6 @@ export const en = {
     addFailed: "Couldn't add todo. Try again.",
     completedCount: (count: number) => `Completed ${count}`,
     loadingCompleted: "Loading completed todos",
-    showMoreCompleted: "Show more completed",
     completedLoadFailed: "Completed todos could not be loaded.",
     delete: "Delete todo",
     actions: "Todo actions",

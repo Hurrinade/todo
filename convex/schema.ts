@@ -121,6 +121,8 @@ export default defineSchema({
       "isCompleted",
       "completedAt",
     ])
+    // A section's todos share one order, so a checked todo stays in place.
+    .index("by_section_id_and_order", ["sectionId", "order"])
     .index("by_section_id_completed_and_order", [
       "sectionId",
       "isCompleted",

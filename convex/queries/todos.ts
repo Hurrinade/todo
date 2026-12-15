@@ -46,8 +46,7 @@ export const get = query({
   },
 });
 
-// Open todos of a list, ascending by order. Sectioned lists group them by
-// sectionId on the client.
+// Open todos of a regular list, ascending by order.
 export const listOpen = query({
   args: {
     listId: v.id("todoLists"),
@@ -68,7 +67,32 @@ export const listOpen = query({
   },
 });
 
-// Completed todos of a list, newest first, in cursor pages.
+// Every todo of a sectioned list, open and checked, ascending by order. The
+// client groups them by sectionId. Checked todos stay in place until the
+// two-week retention deletes them, which keeps this list bounded.
+export const listSectioned = query({
+  args: {
+    listId: v.id("todoLists"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAppUserId(ctx);
+    if (!userId) return [];
+    await requireListAccess(ctx, args.listId, userId);
+
+    const todos = await ctx.db
+      .query("todos")
+      .withIndex("by_list_id_completed_and_order", (q) =>
+        q.eq("listId", args.listId),
+      )
+      .collect();
+
+    return todos
+      .toSorted((first, second) => first.order - second.order)
+      .map(toTodoListItem);
+  },
+});
+
+// Completed todos of a regular list, newest first, in cursor pages.
 export const listCompleted = query({
   args: {
     listId: v.id("todoLists"),

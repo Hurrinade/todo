@@ -77,17 +77,20 @@ async function setup(firstOrders: number[], secondOrders: number[] = []) {
       await placeTodo(ctx, todo, bucket, neighbours, MOVED_AT);
     });
 
+  // Open and checked todos share the section order.
   const readSection = (sectionId: Id<"todoSections">) =>
     t.run((ctx) =>
       ctx.db
         .query("todos")
-        .withIndex("by_section_id_completed_and_order", (q) =>
-          q.eq("sectionId", sectionId).eq("isCompleted", false),
+        .withIndex("by_section_id_and_order", (q) =>
+          q.eq("sectionId", sectionId),
         )
         .collect(),
     );
+  const check = (todoId: Id<"todos">) =>
+    t.run((ctx) => ctx.db.patch(todoId, { isCompleted: true }));
 
-  return { ...ids, move, readSection };
+  return { ...ids, move, readSection, check };
 }
 
 describe("sectioned todo ordering", () => {
@@ -122,6 +125,23 @@ describe("sectioned todo ordering", () => {
       [0, CREATED_AT],
       [0.5, MOVED_AT],
       [1, CREATED_AT],
+    ]);
+  });
+
+  // The client sends slots counted over open and checked rows alike.
+  test("checked todos keep their slot in the section order", async () => {
+    const { firstSectionId, firstTodoIds, move, readSection, check } =
+      await setup([0, 1, 2]);
+    const [a, b, c] = firstTodoIds;
+
+    await check(b!);
+    await move(c!, firstSectionId, 1);
+
+    const todos = await readSection(firstSectionId);
+    expect(todos.map((todo) => [todo._id, todo.isCompleted])).toEqual([
+      [a!, false],
+      [c!, false],
+      [b!, true],
     ]);
   });
 
