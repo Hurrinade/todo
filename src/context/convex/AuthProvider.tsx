@@ -1,5 +1,6 @@
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient, useConvexAuth, useQuery } from "convex/react";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
@@ -9,11 +10,17 @@ import { rememberLastUsedEmail } from "@/lib/last-used-email";
 
 const convex = new ConvexReactClient(envConfig.convexUrl);
 
+// How long a closed todo or recipe stays subscribed, so it reopens instantly
+// and up to date.
+const QUERY_CACHE_EXPIRATION_MS = 60 * 60 * 1000;
+
 export default function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <ConvexAuthProvider client={convex} api={api.nativeAuth}>
-      <RememberSignedInEmail />
-      {children}
+      <ConvexQueryCacheProvider expiration={QUERY_CACHE_EXPIRATION_MS}>
+        <RememberSignedInEmail />
+        {children}
+      </ConvexQueryCacheProvider>
     </ConvexAuthProvider>
   );
 }

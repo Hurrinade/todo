@@ -2,7 +2,7 @@ import { api } from "@convex/_generated/api";
 import { getRecipeHost, RECIPE_CATEGORIES } from "@convex/shared/recipe";
 import { useQuery } from "convex/react";
 import { ArrowLeft, ChefHat, ChevronRight, Link2, Search } from "lucide-react";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
 
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
@@ -34,20 +34,34 @@ type RecipeShelf = {
 
 type RecipeListProps = {
   listId: TodoListSummary["_id"];
+  isActive: boolean;
 };
 
 /**
  * A recipe list as a photo gallery. Long lists show a shelf per category, and
  * a shelf's heading opens the whole category. Each card opens the saved copy
  * on the todo detail route, where recipes are also deleted.
+ *
+ * TodoWorkspace keeps every recipe list mounted and shows the active one.
+ * Views opened once stay in the page while hidden, so recipes and photos load
+ * once instead of on every visit. The query stays out here because hiding a
+ * component with Activity also drops its subscription.
  */
-export function RecipeList({ listId }: RecipeListProps) {
+export function RecipeList({ listId, isActive }: RecipeListProps) {
   const recipes = useQuery(api.queries.recipes.list, { listId });
   const { openShelfKey, showShelf } = useRecipeShelfNavigation(listId);
+  const [visitedShelfKeys, setVisitedShelfKeys] = useState<RecipeShelfKey[]>(
+    [],
+  );
   const t = useT();
 
+  // The open category in the history belongs to the active list.
+  if (isActive && openShelfKey && !visitedShelfKeys.includes(openShelfKey)) {
+    setVisitedShelfKeys([...visitedShelfKeys, openShelfKey]);
+  }
+
   if (recipes === undefined) {
-    return (
+    return !isActive ? null : (
       <div className="flex min-h-40 items-center justify-center rounded-lg border border-border bg-card/55 text-sm text-muted-foreground">
         {t.recipe.loadingList}
       </div>
@@ -55,7 +69,7 @@ export function RecipeList({ listId }: RecipeListProps) {
   }
 
   if (recipes.length === 0) {
-    return (
+    return !isActive ? null : (
       <TodoEmptyState
         icon={ChefHat}
         title={t.recipe.empty}
@@ -64,28 +78,37 @@ export function RecipeList({ listId }: RecipeListProps) {
     );
   }
 
-  // The key starts each view at the top with an empty search.
-  return (
+  return [undefined, ...visitedShelfKeys].map((shelfKey) => (
     <RecipeGallery
-      key={openShelfKey ?? "shelves"}
+      key={shelfKey ?? "shelves"}
       recipes={recipes}
-      openShelfKey={openShelfKey}
+      openShelfKey={shelfKey}
+      isVisible={isActive && shelfKey === openShelfKey}
       onShowShelf={showShelf}
     />
-  );
+  ));
 }
 
+// The shelves, or one category when `openShelfKey` is set. Each time it shows,
+// it starts at the top with an empty search.
 function RecipeGallery({
   recipes,
   openShelfKey,
+  isVisible,
   onShowShelf,
 }: {
   recipes: RecipeListItem[];
   openShelfKey: RecipeShelfKey | undefined;
+  isVisible: boolean;
   onShowShelf: (key: RecipeShelfKey | undefined) => void;
 }) {
   const [search, setSearch] = useState("");
   const t = useT();
+
+  if (!isVisible && search) {
+    setSearch("");
+  }
+
   const query = normalizeRecipeSearch(search);
   const isLongList = recipes.length >= LONG_LIST_MIN_RECIPES;
   const shelves = isLongList ? getRecipeShelves(recipes) : [];
@@ -101,73 +124,79 @@ function RecipeGallery({
     : visibleRecipes;
 
   return (
-    <div
-      ref={scrollToStart}
-      className="@container flex scroll-mt-2.5 flex-col gap-3"
-    >
-      {openShelf ? (
-        <div className="flex min-w-0 items-center gap-1 px-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-mobile"
-            aria-label={t.recipe.back}
-            onClick={() => {
-              onShowShelf(undefined);
-            }}
-          >
-            <ArrowLeft />
-          </Button>
-          <h2 className="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
-            <span className="truncate">{getShelfTitle(openShelf.key, t)}</span>
-            <span className="font-normal text-muted-foreground tabular-nums">
-              {openShelf.recipes.length}
-            </span>
-          </h2>
-        </div>
-      ) : null}
-      {isLongList || search ? (
-        <div className="relative px-1">
-          <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            aria-label={t.recipe.search}
-            placeholder={t.recipe.search}
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
-            className="h-11 pl-9 pointer-fine:h-9"
-          />
-        </div>
-      ) : null}
-      {shelves.length > 0 && !openShelf && !query ? (
-        shelves.map((shelf) => (
-          <RecipeShelfRow
-            key={shelf.key}
-            shelf={shelf}
-            onOpen={() => {
-              onShowShelf(shelf.key);
-            }}
-          />
-        ))
-      ) : matches.length === 0 ? (
-        <p className="px-1 py-6 text-center text-sm text-muted-foreground">
-          {t.recipe.noMatch(search.trim())}
-        </p>
-      ) : (
-        <ul className="grid grid-cols-2 gap-3 px-1 @xl:grid-cols-3 @4xl:grid-cols-4">
-          {matches.map((item) => (
-            <li key={item._id} className="min-w-0">
-              <RecipeCard item={item} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Activity mode={isVisible ? "visible" : "hidden"}>
+      <div
+        ref={scrollToStart}
+        className="@container flex scroll-mt-2.5 flex-col gap-3"
+      >
+        {openShelf ? (
+          <div className="flex min-w-0 items-center gap-1 px-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-mobile"
+              aria-label={t.recipe.back}
+              onClick={() => {
+                onShowShelf(undefined);
+              }}
+            >
+              <ArrowLeft />
+            </Button>
+            <h2 className="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
+              <span className="truncate">
+                {getShelfTitle(openShelf.key, t)}
+              </span>
+              <span className="font-normal text-muted-foreground tabular-nums">
+                {openShelf.recipes.length}
+              </span>
+            </h2>
+          </div>
+        ) : null}
+        {isLongList || search ? (
+          <div className="relative px-1">
+            <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label={t.recipe.search}
+              placeholder={t.recipe.search}
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+              }}
+              className="h-11 pl-9 pointer-fine:h-9"
+            />
+          </div>
+        ) : null}
+        {shelves.length > 0 && !openShelf && !query ? (
+          shelves.map((shelf) => (
+            <RecipeShelfRow
+              key={shelf.key}
+              shelf={shelf}
+              onOpen={() => {
+                onShowShelf(shelf.key);
+              }}
+            />
+          ))
+        ) : matches.length === 0 ? (
+          <p className="px-1 py-6 text-center text-sm text-muted-foreground">
+            {t.recipe.noMatch(search.trim())}
+          </p>
+        ) : (
+          <ul className="grid grid-cols-2 gap-3 px-1 @xl:grid-cols-3 @4xl:grid-cols-4">
+            {matches.map((item) => (
+              <li key={item._id} className="min-w-0">
+                <RecipeCard item={item} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Activity>
   );
 }
 
+// Activity attaches refs again when it shows its content, so this runs on
+// every visit.
 function scrollToStart(element: HTMLElement | null) {
   element?.scrollIntoView({ block: "start" });
 }
