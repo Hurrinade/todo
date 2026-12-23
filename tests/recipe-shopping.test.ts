@@ -138,16 +138,26 @@ test("an added line shows until it is checked off, once per list", async () => {
 test("links into lists a viewer cannot open stay hidden and closed to them", async () => {
   const { cook, guest, shoppingListId, recipeId } = await setup();
 
-  await cook.client.mutation(api.mutations.todos.createFromRecipe, {
-    recipeId,
-    ingredient: RICE,
-    listId: shoppingListId,
-    title: RICE,
-  });
+  const todoId = await cook.client.mutation(
+    api.mutations.todos.createFromRecipe,
+    {
+      recipeId,
+      ingredient: RICE,
+      listId: shoppingListId,
+      title: RICE,
+    },
+  );
 
   expect(
     await guest.client.query(api.queries.recipes.shoppingLinks, { recipeId }),
   ).toEqual([]);
+  // Opening a copied todo URL shows it as unavailable, never its contents.
+  expect(
+    await cook.client.query(api.queries.todos.get, { todoId }),
+  ).not.toBeNull();
+  expect(
+    await guest.client.query(api.queries.todos.get, { todoId }),
+  ).toBeNull();
   await expect(
     guest.client.mutation(api.mutations.todos.createFromRecipe, {
       recipeId,

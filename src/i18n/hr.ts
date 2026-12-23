@@ -220,6 +220,8 @@ export const hr: Messages = {
     useSaved: "Odbaci moj nacrt",
     notePlaceholder: "Dodajte bilješku…",
     unavailable: "Zadatak nije dostupan",
+    unavailableDescription:
+      "Izbrisan je ili niste član njegova popisa. Za pristup zatražite poveznicu za poziv od vlasnika popisa.",
     backToWorkspace: "Natrag na popise",
     closeDetails: "Zatvori detalje",
     resizePanel: "Promijeni širinu ploče s detaljima",

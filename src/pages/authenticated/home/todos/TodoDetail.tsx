@@ -36,7 +36,7 @@ export default function TodoDetail() {
   if (detail == null) {
     return (
       <TodoDetailUnavailable
-        message={t.errors.todoNotFound}
+        message={t.todos.unavailableDescription}
         onClose={onClose}
         presentation={presentation}
       />

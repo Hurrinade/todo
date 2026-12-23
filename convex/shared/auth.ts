@@ -76,18 +76,27 @@ export function getProfileByOwnerId(ctx: AuthContext, ownerId: string) {
     .unique();
 }
 
+/** The user's membership of a list, or null when they cannot open it. */
+export function getListMembership(
+  ctx: AuthContext,
+  listId: Id<"todoLists">,
+  userId: string,
+) {
+  return ctx.db
+    .query("todoListUsers")
+    .withIndex("by_list_id_and_user_id", (q) =>
+      q.eq("listId", listId).eq("userId", userId),
+    )
+    .unique();
+}
+
 export async function requireListAccess(
   ctx: AuthContext,
   listId: Id<"todoLists">,
   userId?: string,
 ) {
   const appUserId = userId ?? (await requireAppUserId(ctx));
-  const membership = await ctx.db
-    .query("todoListUsers")
-    .withIndex("by_list_id_and_user_id", (q) =>
-      q.eq("listId", listId).eq("userId", appUserId),
-    )
-    .unique();
+  const membership = await getListMembership(ctx, listId, appUserId);
 
   if (!membership) {
     throw notFoundError("todoLists");
