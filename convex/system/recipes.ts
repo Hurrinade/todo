@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -134,6 +135,45 @@ export const failImport = internalMutation({
         updatedAt: now,
       });
     }
+  },
+});
+
+// The next two serve recipeImages.convertSavedPhotos and go away with it.
+
+export const listPhotos = internalQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("recipes").paginate(args.paginationOpts);
+
+    return {
+      ...result,
+      page: result.page.flatMap(({ _id, imageId }) =>
+        imageId ? [{ recipeId: _id, imageId }] : [],
+      ),
+    };
+  },
+});
+
+/**
+ * Switches a recipe to a converted photo and deletes the old one. When the
+ * recipe was deleted or got another photo meanwhile, drops the converted one.
+ */
+export const replacePhoto = internalMutation({
+  args: {
+    recipeId: v.id("recipes"),
+    fromImageId: v.id("_storage"),
+    toImageId: v.id("_storage"),
+  },
+  handler: async (ctx, { recipeId, fromImageId, toImageId }) => {
+    const recipe = await ctx.db.get(recipeId);
+
+    if (recipe?.imageId !== fromImageId) {
+      await ctx.storage.delete(toImageId);
+      return;
+    }
+
+    await ctx.db.patch(recipeId, { imageId: toImageId });
+    await ctx.storage.delete(fromImageId);
   },
 });
 

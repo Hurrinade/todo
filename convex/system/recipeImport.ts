@@ -81,9 +81,12 @@ async function importRecipe(ctx: ActionCtx, recipeId: Id<"recipes">) {
   });
 }
 
-/** Copies an image into Convex. Returns undefined when it can't be loaded. */
+/**
+ * Copies an image into Convex as a small WebP. Keeps the original when it can't
+ * be converted, and returns undefined when it can't be loaded.
+ */
 export async function storeRecipeImage(
-  ctx: Pick<ActionCtx, "storage">,
+  ctx: Pick<ActionCtx, "runAction" | "storage">,
   imageUrl: string,
 ) {
   const image = await fetchWithLimit(imageUrl, {
@@ -92,9 +95,28 @@ export async function storeRecipeImage(
     userAgent: USER_AGENTS.browser,
   });
 
-  return image?.blob.type.startsWith("image/")
-    ? ctx.storage.store(image.blob)
-    : undefined;
+  if (!image?.blob.type.startsWith("image/")) {
+    return undefined;
+  }
+
+  const originalId = await ctx.storage.store(image.blob);
+  let webpId: Id<"_storage"> | null = null;
+
+  try {
+    webpId = await ctx.runAction(internal.system.recipeImages.createWebpCopy, {
+      imageId: originalId,
+    });
+  } catch (error) {
+    // A photo too big for the converter must not fail the import.
+    console.error("Recipe photo conversion failed", error);
+  }
+
+  if (!webpId) {
+    return originalId;
+  }
+
+  await ctx.storage.delete(originalId);
+  return webpId;
 }
 
 // Tries the page as a browser, then as a bot. Returns the first parsed

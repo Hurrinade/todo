@@ -317,6 +317,7 @@ export function TodoWorkspace({
 
         <SidebarInset className="min-h-0 overflow-hidden">
           <TodoWorkspaceContent
+            lists={lists}
             activeList={activeList}
             onListDeleted={() => {
               onActiveListIdChange(null);
@@ -348,6 +349,7 @@ export function TodoWorkspace({
 
 type TodoWorkspaceContentProps = {
   onListDeleted: () => void;
+  lists: TodoListSummary[];
   activeList: TodoListSummary | null;
   todoResult: TodoListItem[] | undefined;
   detailPanel?: ReactNode;
@@ -382,6 +384,7 @@ type TodoWorkspaceContentProps = {
 
 function TodoWorkspaceContent({
   onListDeleted,
+  lists,
   activeList,
   todoResult,
   detailPanel,
@@ -428,9 +431,18 @@ function TodoWorkspaceContent({
 
             <ScrollArea viewportRef={setViewport} className="min-h-0 flex-1">
               <div className="flex flex-col gap-1 px-2 py-2.5">
-                {activeList.kind === "recipe" ? (
-                  <RecipeList key={activeList._id} listId={activeList._id} />
-                ) : todoResult === undefined ? (
+                {/* Recipe lists stay mounted so their photos load once. */}
+                {lists
+                  .filter((list) => list.kind === "recipe")
+                  .map((list) => (
+                    <RecipeList
+                      key={list._id}
+                      listId={list._id}
+                      isActive={list._id === activeList._id}
+                    />
+                  ))}
+                {activeList.kind === "recipe" ? null : todoResult ===
+                  undefined ? (
                   <div className="flex min-h-40 items-center justify-center rounded-lg border border-border bg-card/55 text-sm text-muted-foreground">
                     {t.todos.loading}
                   </div>
