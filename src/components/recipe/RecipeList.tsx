@@ -8,7 +8,7 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useT } from "@/hooks";
+import { useDragScroll, useT } from "@/hooks";
 import type { Messages } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type {
@@ -202,7 +202,7 @@ function useRecipeShelfNavigation(listId: TodoListSummary["_id"]) {
   return { openShelfKey: locationState?.openRecipeShelf, showShelf };
 }
 
-// One category as a row that scrolls sideways.
+// One category as a row that scrolls sideways, by touch, trackpad or mouse drag.
 function RecipeShelfRow({
   shelf,
   onOpen,
@@ -213,6 +213,7 @@ function RecipeShelfRow({
   const t = useT();
   const title = getShelfTitle(shelf.key, t);
   const total = shelf.recipes.length;
+  const dragScroll = useDragScroll<HTMLUListElement>();
 
   return (
     <section className="flex min-w-0 flex-col">
@@ -231,7 +232,11 @@ function RecipeShelfRow({
           <ChevronRight className="ml-auto size-5" />
         </Button>
       </h2>
-      <ul className="no-scrollbar flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pt-1 pb-2">
+      <ul
+        {...dragScroll}
+        // Snapping would fight the mouse while it drags.
+        className="no-scrollbar flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pt-1 pb-2 select-none pointer-fine:snap-none"
+      >
         {shelf.recipes.map((item) => (
           <li
             key={item._id}
