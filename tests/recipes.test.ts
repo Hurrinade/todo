@@ -93,3 +93,65 @@ test("recipe todos cannot be completed or created as plain todos", async () => {
     }),
   ).rejects.toThrow("Recipe lists only take recipe links");
 });
+
+test("an agent fills in a failed recipe but never replaces a saved one", async () => {
+  const { t, todoId, recipeId } = await setup();
+  const copy = {
+    todoId,
+    name: "Sarma",
+    ingredients: ["1 cabbage"],
+    steps: ["Roll."],
+    categories: ["beef" as const, "pork" as const],
+  };
+
+  await t.mutation(internal.system.recipes.failImport, {
+    recipeId,
+    error: "noRecipe",
+    pageText: "Sarma: 1 cabbage. Roll.",
+  });
+  // A later retry can find the page gone. The saved text must survive it.
+  await t.mutation(internal.system.recipes.failImport, {
+    recipeId,
+    error: "pageUnavailable",
+  });
+
+  const [pending] = await t.query(internal.mcp.queries.listRecipesToFix, {
+    userId,
+  });
+  expect(pending.recipe.pageText).toBe("Sarma: 1 cabbage. Roll.");
+
+  await expect(
+    t.mutation(internal.mutations.recipes.saveFailedCopyForUser, {
+      ...copy,
+      userId: "user_someone_else",
+    }),
+  ).rejects.toThrow("Todo list was not found.");
+
+  await t.mutation(internal.mutations.recipes.saveFailedCopyForUser, {
+    ...copy,
+    userId,
+  });
+
+  const saved = await t.query(internal.mcp.queries.getRecipe, {
+    userId,
+    todoId,
+  });
+  expect(saved.title).toBe("Sarma");
+  expect(saved.recipe).toMatchObject({
+    status: "ready",
+    ingredients: ["1 cabbage"],
+    categories: ["beef", "pork"],
+  });
+  expect(saved.recipe.pageText).toBeUndefined();
+  expect(
+    await t.query(internal.mcp.queries.listRecipesToFix, { userId }),
+  ).toEqual([]);
+
+  await expect(
+    t.mutation(internal.mutations.recipes.saveFailedCopyForUser, {
+      ...copy,
+      userId,
+      ingredients: ["something else"],
+    }),
+  ).rejects.toThrow("Only failed recipes can be filled in.");
+});

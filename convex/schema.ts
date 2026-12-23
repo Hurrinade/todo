@@ -1,7 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import { recipeContentFields, recipeStatusValidator } from "./shared/recipe";
+import {
+  recipeCategoryValidator,
+  recipeContentFields,
+  recipeStatusValidator,
+} from "./shared/recipe";
 import {
   todoListKindValidator,
   todoNoteContentValidator,
@@ -146,6 +150,11 @@ export default defineSchema({
     // which getRecipeView reports as "unexpected".
     errorMessage: v.optional(v.string()),
     imageId: v.optional(v.id("_storage")),
+    // The text of a page the import could not read, for an agent to copy the
+    // recipe from. Only failed recipes have it.
+    pageText: v.optional(v.string()),
+    // Set by an agent over MCP. Missing until the recipe is categorized.
+    categories: v.optional(v.array(recipeCategoryValidator)),
     ...recipeContentFields,
     importedAt: v.optional(v.number()),
     updatedAt: v.number(),

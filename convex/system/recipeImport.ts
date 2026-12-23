@@ -3,7 +3,11 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
-import { parsePageTitle, parseRecipeFromHtml } from "../shared/recipe";
+import {
+  getPageText,
+  parsePageTitle,
+  parseRecipeFromHtml,
+} from "../shared/recipe";
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_PAGE_BYTES = 5 * 1024 * 1024;
@@ -62,21 +66,13 @@ async function importRecipe(ctx: ActionCtx, recipeId: Id<"recipes">) {
       recipeId,
       error: "noRecipe",
       pageTitle: parsePageTitle(html),
+      pageText: getPageText(html),
     });
     return;
   }
 
   const { imageUrl, ...content } = recipe;
-  const image = imageUrl
-    ? await fetchWithLimit(imageUrl, {
-        accept: "image/*",
-        maxBytes: MAX_IMAGE_BYTES,
-        userAgent: USER_AGENTS.browser,
-      })
-    : null;
-  const imageId = image?.blob.type.startsWith("image/")
-    ? await ctx.storage.store(image.blob)
-    : undefined;
+  const imageId = imageUrl ? await storeRecipeImage(ctx, imageUrl) : undefined;
 
   await ctx.runMutation(internal.system.recipes.completeImport, {
     recipeId,
@@ -85,10 +81,27 @@ async function importRecipe(ctx: ActionCtx, recipeId: Id<"recipes">) {
   });
 }
 
+/** Copies an image into Convex. Returns undefined when it can't be loaded. */
+export async function storeRecipeImage(
+  ctx: Pick<ActionCtx, "storage">,
+  imageUrl: string,
+) {
+  const image = await fetchWithLimit(imageUrl, {
+    accept: "image/*",
+    maxBytes: MAX_IMAGE_BYTES,
+    userAgent: USER_AGENTS.browser,
+  });
+
+  return image?.blob.type.startsWith("image/")
+    ? ctx.storage.store(image.blob)
+    : undefined;
+}
+
 // Tries the page as a browser, then as a bot. Returns the first parsed
-// recipe, or the first page that loaded (null when none did) for its title.
+// recipe, or the loaded page with the most text (null when none loaded), since
+// one of the two can be an empty shell.
 async function fetchRecipePage(url: string) {
-  let firstHtml: string | null = null;
+  let fullestHtml: string | null = null;
 
   for (const userAgent of [USER_AGENTS.browser, USER_AGENTS.bot]) {
     const page = await fetchWithLimit(url, {
@@ -108,10 +121,15 @@ async function fetchRecipePage(url: string) {
       return { html, recipe };
     }
 
-    firstHtml ??= html;
+    if (
+      fullestHtml === null ||
+      getPageText(html).length > getPageText(fullestHtml).length
+    ) {
+      fullestHtml = html;
+    }
   }
 
-  return { html: firstHtml, recipe: null };
+  return { html: fullestHtml, recipe: null };
 }
 
 // Returns the body with the URL after redirects, or null when the request

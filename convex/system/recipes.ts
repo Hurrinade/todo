@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
@@ -11,6 +11,7 @@ import {
   getRecipeLinkLabel,
   recipeContentFields,
   recipeImportErrorValidator,
+  type RecipeContent,
 } from "../shared/recipe";
 import { createTodoTitleContent, getTodoTitleText } from "../shared/todo";
 
@@ -47,32 +48,53 @@ export const completeImport = internalMutation({
       return;
     }
 
-    const now = Date.now();
-
-    if (recipe.imageId && imageId) {
-      await ctx.storage.delete(recipe.imageId);
-    }
-
-    await ctx.db.patch(recipe._id, {
-      ...content,
-      status: "ready",
-      errorMessage: undefined,
-      imageId: imageId ?? recipe.imageId,
-      importedAt: now,
-      updatedAt: now,
-    });
-    await ctx.db.patch(todo._id, {
-      title: createTodoTitleContent(name),
-      updatedAt: now,
-    });
+    await saveRecipeCopy(ctx, recipe, { name, imageId, content });
   },
 });
+
+/**
+ * Marks a recipe ready with content copied from its page, by the importer or
+ * an agent. Without a name the todo keeps its title.
+ */
+export async function saveRecipeCopy(
+  ctx: Pick<MutationCtx, "db" | "storage">,
+  recipe: Doc<"recipes">,
+  copy: {
+    name?: string;
+    imageId?: Id<"_storage">;
+    content: RecipeContent;
+  },
+) {
+  const now = Date.now();
+
+  if (recipe.imageId && copy.imageId) {
+    await ctx.storage.delete(recipe.imageId);
+  }
+
+  await ctx.db.patch(recipe._id, {
+    ...copy.content,
+    status: "ready",
+    errorMessage: undefined,
+    pageText: undefined,
+    imageId: copy.imageId ?? recipe.imageId,
+    importedAt: now,
+    updatedAt: now,
+  });
+
+  if (copy.name !== undefined) {
+    await ctx.db.patch(recipe.todoId, {
+      title: createTodoTitleContent(copy.name),
+      updatedAt: now,
+    });
+  }
+}
 
 export const failImport = internalMutation({
   args: {
     recipeId: v.id("recipes"),
     error: recipeImportErrorValidator,
     pageTitle: v.optional(v.string()),
+    pageText: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const recipe = await ctx.db.get(args.recipeId);
@@ -87,6 +109,8 @@ export const failImport = internalMutation({
     await ctx.db.patch(recipe._id, {
       status: "failed",
       errorMessage: args.error,
+      // A retry that finds the page gone keeps the text saved earlier.
+      pageText: args.pageText ?? recipe.pageText,
       updatedAt: now,
     });
 

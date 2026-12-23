@@ -104,7 +104,9 @@ schema.org `Recipe` JSON-LD most recipe sites embed, and copies the main image
 into Convex file storage. The content lives in the `recipes` table, linked to
 its todo; the todo title is the recipe name and its note holds family notes.
 Pages without that data, or sites that block server requests, keep the link
-and can be retried. Recipe todos cannot be completed, so the two-week cleanup
+and can be retried. The text of a page without recipe data is kept too, so a
+scheduled agent can fill the recipe in over MCP even if the page goes away. The
+same agent sets recipe categories; see [Recipe agent](docs/recipe-agent.md). Recipe todos cannot be completed, so the two-week cleanup
 of completed todos never touches them.
 
 Typing a name instead of a link starts a recipe without a source, written in
@@ -173,6 +175,8 @@ that `ritodo` is enabled.
   `create_todo_section`, `rename_todo_section`
 - Todos: `create_todo`, `create_todos`, `update_todo`, `move_todo`,
   `set_todo_completed`, `delete_todo`
+- Recipes: `list_recipes_to_fix`, `get_recipe`, `save_failed_recipe`,
+  `set_recipe_categories`
 
 `list_todos` returns open todos unless `completed` is true. It pages through one
 list at a time (`limit` defaults to 50, max 100); pass `next_cursor` back until

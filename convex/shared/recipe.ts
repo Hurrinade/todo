@@ -10,6 +10,8 @@ export const MAX_RECIPE_LINES = 200;
 export const MAX_RECIPE_LINE_LENGTH = 2000;
 export const MAX_RECIPE_SERVINGS_LENGTH = 100;
 const MAX_RECIPE_MINUTES = 7 * 24 * 60;
+// Plenty for a recipe page, and small enough to keep on the recipe document.
+const MAX_PAGE_TEXT_LENGTH = 40_000;
 
 export const recipeStatusValidator = v.union(
   v.literal("importing"),
@@ -31,6 +33,22 @@ const RECIPE_IMPORT_ERRORS: readonly RecipeImportError[] = [
   "noRecipe",
   "unexpected",
 ];
+
+// What a recipe is based on. A dish can have several, like beef and pork.
+export const RECIPE_CATEGORIES = [
+  "beef",
+  "pork",
+  "lamb",
+  "poultry",
+  "fish",
+  "vegetarian",
+  "dessert",
+  "other",
+] as const;
+
+export const recipeCategoryValidator = v.union(
+  ...RECIPE_CATEGORIES.map((category) => v.literal(category)),
+);
 
 // The page content copied into a recipe. Shared by the schema and the import.
 export const recipeContentFields = {
@@ -253,6 +271,21 @@ export function parsePageTitle(html: string) {
   return title ? truncate(cleanText(title), MAX_RECIPE_NAME_LENGTH) : undefined;
 }
 
+/**
+ * The readable text of a page without recipe data. Kept with the failed
+ * recipe so an agent can still copy it after the page is gone.
+ */
+export function getPageText(html: string) {
+  const body = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(head|script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi,
+      " ",
+    );
+
+  return truncate(toLines(body).join("\n"), MAX_PAGE_TEXT_LENGTH);
+}
+
 type JsonRecord = Record<string, unknown>;
 
 function toParsedRecipe(node: JsonRecord, pageUrl: string) {
@@ -408,7 +441,7 @@ function toLines(value: unknown) {
   }
 
   return value
-    .replace(/<(?:br|\/p|\/li|\/div)\b[^>]*>/gi, "\n")
+    .replace(/<(?:br|\/(?:p|li|div|tr|h[1-6]))\b[^>]*>/gi, "\n")
     .split(/\n+/)
     .map(cleanText)
     .filter(Boolean);
