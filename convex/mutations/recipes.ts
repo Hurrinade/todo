@@ -133,14 +133,15 @@ export const retryImport = mutation({
 /**
  * Saves ingredients, steps, time and servings typed in the app, fixing an
  * imported copy or filling in a recipe typed by hand. A failed import that
- * gets typed in counts as saved.
+ * gets typed in counts as saved. Categories stay as they are when omitted.
  */
 export const updateContent = mutation({
   args: {
     todoId: v.id("todos"),
+    categories: v.optional(v.array(recipeCategoryValidator)),
     ...recipeContentFields,
   },
-  handler: async (ctx, { todoId, ...content }) => {
+  handler: async (ctx, { todoId, categories, ...content }) => {
     const recipe = await requireRecipeForTodo(ctx, todoId);
 
     if (recipe.status === "importing") {
@@ -153,6 +154,7 @@ export const updateContent = mutation({
 
     await ctx.db.patch(recipe._id, {
       ...cleanRecipeContent(content),
+      ...(categories && { categories: [...new Set(categories)] }),
       status: "ready",
       errorMessage: undefined,
       pageText: undefined,

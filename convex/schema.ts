@@ -153,7 +153,8 @@ export default defineSchema({
     // The text of a page the import could not read, for an agent to copy the
     // recipe from. Only failed recipes have it.
     pageText: v.optional(v.string()),
-    // Set by an agent over MCP. Missing until the recipe is categorized.
+    // Set by an agent over MCP or in the editor. Missing or empty until the
+    // recipe is categorized.
     categories: v.optional(v.array(recipeCategoryValidator)),
     ...recipeContentFields,
     importedAt: v.optional(v.number()),

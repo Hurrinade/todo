@@ -35,12 +35,13 @@ const RECIPE_IMPORT_ERRORS: readonly RecipeImportError[] = [
 ];
 
 // What a recipe is based on. A dish can have several, like beef and pork.
+// The app lists categories of the same size in this order.
 export const RECIPE_CATEGORIES = [
-  "beef",
-  "pork",
-  "lamb",
   "poultry",
   "fish",
+  "pork",
+  "beef",
+  "lamb",
   "vegetarian",
   "dessert",
   "other",
@@ -49,6 +50,8 @@ export const RECIPE_CATEGORIES = [
 export const recipeCategoryValidator = v.union(
   ...RECIPE_CATEGORIES.map((category) => v.literal(category)),
 );
+
+export type RecipeCategory = Infer<typeof recipeCategoryValidator>;
 
 // The page content copied into a recipe. Shared by the schema and the import.
 export const recipeContentFields = {
@@ -231,6 +234,7 @@ export async function getRecipeView(
     servings: recipe.servings,
     ingredients: recipe.ingredients,
     steps: recipe.steps,
+    categories: recipe.categories,
     importedAt: recipe.importedAt,
   };
 }

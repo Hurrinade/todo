@@ -4,6 +4,7 @@ import {
   MAX_RECIPE_LINES,
   MAX_RECIPE_NAME_LENGTH,
   MAX_RECIPE_SERVINGS_LENGTH,
+  type RecipeCategory,
 } from "@convex/shared/recipe";
 import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "@convex/shared/todo";
 import dayjs from "dayjs";
@@ -276,6 +277,19 @@ export const en = {
     search: "Search recipes",
     noMatch: (query: string) => `No recipes match “${query}”.`,
     open: (title: string) => `Open ${title}`,
+    categories: {
+      poultry: "Poultry",
+      fish: "Fish",
+      pork: "Pork",
+      beef: "Beef",
+      lamb: "Lamb",
+      vegetarian: "Meatless",
+      dessert: "Sweet",
+      other: "Other",
+    } satisfies Record<RecipeCategory, string>,
+    uncategorized: "Unsorted",
+    openCategory: (category: string, total: number) =>
+      `Show all in ${category} (${total})`,
     savingCopy: "Saving a copy",
     justAdded: "Just added",
     cardFailed: "Link not compatible",
@@ -334,6 +348,7 @@ export const en = {
     editor: {
       minutes: "Total minutes",
       servings: "Servings",
+      categories: "Categories",
       ingredients: "Ingredients, one per line",
       ingredientsPlaceholder: "500 g flour\n2 eggs\nPinch of salt",
       steps: "Method, one step per line",
