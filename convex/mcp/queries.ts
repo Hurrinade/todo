@@ -5,6 +5,7 @@ import { internalQuery, type QueryCtx } from "../_generated/server";
 import { requireListAccess } from "../shared/auth";
 import { appError, notFoundError, requireId } from "../shared/errors";
 import { getAccessibleLists } from "../shared/todoLists";
+import { getTodoTitleText } from "../shared/todo";
 import { getTodoRecord } from "../shared/todoRecord";
 
 export const listTodoLists = internalQuery({
@@ -114,6 +115,69 @@ export const getTodo = internalQuery({
     await requireListAccess(ctx, record.todo.listId, args.userId);
 
     return record;
+  },
+});
+
+// Recipes an agent has work on: failed imports, and saved recipes without a
+// category. Recipe lists are family sized, so this reads them whole.
+export const listRecipesToFix = internalQuery({
+  args: {
+    userId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const lists = await getAccessibleLists(ctx, args.userId);
+    const recipes = await Promise.all(
+      lists
+        .filter((list) => list.kind === "recipe")
+        .map((list) =>
+          ctx.db
+            .query("recipes")
+            .withIndex("by_list_id", (q) => q.eq("listId", list._id))
+            .collect(),
+        ),
+    );
+    const records = await Promise.all(
+      recipes
+        .flat()
+        .filter(
+          (recipe) =>
+            recipe.status === "failed" ||
+            (recipe.status === "ready" && !recipe.categories?.length),
+        )
+        .map(async (recipe) => {
+          const todo = await ctx.db.get(recipe.todoId);
+
+          return todo && { recipe, title: getTodoTitleText(todo.title) };
+        }),
+    );
+
+    return records.filter((record) => record !== null);
+  },
+});
+
+export const getRecipe = internalQuery({
+  args: {
+    userId: v.string(),
+    todoId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { todo } = await getTodoRecord(
+      ctx,
+      requireId(ctx, "todos", args.todoId),
+    );
+
+    await requireListAccess(ctx, todo.listId, args.userId);
+
+    const recipe = await ctx.db
+      .query("recipes")
+      .withIndex("by_todo_id", (q) => q.eq("todoId", todo._id))
+      .unique();
+
+    if (!recipe) {
+      throw notFoundError("recipes");
+    }
+
+    return { recipe, title: getTodoTitleText(todo.title) };
   },
 });
 

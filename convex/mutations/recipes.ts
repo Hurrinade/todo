@@ -2,18 +2,24 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { mutation, type MutationCtx } from "../_generated/server";
+import {
+  internalMutation,
+  mutation,
+  type MutationCtx,
+} from "../_generated/server";
 import { requireAppUserId, requireListAccess } from "../shared/auth";
-import { appError, notFoundError } from "../shared/errors";
+import { appError, notFoundError, requireId } from "../shared/errors";
 import {
   cleanRecipeContent,
   getRecipeLinkLabel,
   parseRecipeInput,
+  recipeCategoryValidator,
   recipeContentFields,
 } from "../shared/recipe";
 import { createTodoTitleContent } from "../shared/todo";
 import { updateTodoListStats } from "../shared/todoListStats";
 import { getFirstOrder } from "../shared/todoOrder";
+import { saveRecipeCopy } from "../system/recipes";
 
 /**
  * Adds a recipe from the composer or the share page. A link is saved right
@@ -149,13 +155,85 @@ export const updateContent = mutation({
       ...cleanRecipeContent(content),
       status: "ready",
       errorMessage: undefined,
+      pageText: undefined,
       updatedAt: Date.now(),
     });
   },
 });
 
-async function requireRecipeForTodo(ctx: MutationCtx, todoId: Id<"todos">) {
-  const userId = await requireAppUserId(ctx);
+/**
+ * Saves the copy an agent made of a page the importer could not read. Only
+ * failed recipes take one, so an agent never replaces a saved recipe or the
+ * family's own edits.
+ */
+export const saveFailedCopyForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    todoId: v.string(),
+    name: v.optional(v.string()),
+    imageId: v.optional(v.id("_storage")),
+    categories: v.array(recipeCategoryValidator),
+    ...recipeContentFields,
+  },
+  handler: async (
+    ctx,
+    { userId, todoId, name, imageId, categories, ...fields },
+  ) => {
+    const recipe = await requireRecipeForTodo(
+      ctx,
+      requireId(ctx, "todos", todoId),
+      userId,
+    );
+
+    if (recipe.status !== "failed") {
+      throw appError("conflict", "Only failed recipes can be filled in.");
+    }
+
+    const content = cleanRecipeContent(fields);
+
+    if (content.ingredients.length === 0 && content.steps.length === 0) {
+      throw appError("invalid_input", "Add the ingredients or the steps.");
+    }
+
+    await saveRecipeCopy(ctx, recipe, { name, imageId, content });
+    await ctx.db.patch(recipe._id, { categories: [...new Set(categories)] });
+  },
+});
+
+// Sets the categories of several recipes at once, all or none.
+export const setCategoriesForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    recipes: v.array(
+      v.object({
+        todoId: v.string(),
+        categories: v.array(recipeCategoryValidator),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    for (const { todoId, categories } of args.recipes) {
+      const recipe = await requireRecipeForTodo(
+        ctx,
+        requireId(ctx, "todos", todoId),
+        args.userId,
+      );
+
+      // `updatedAt` stays, since the recipe itself did not change.
+      await ctx.db.patch(recipe._id, {
+        categories: [...new Set(categories)],
+      });
+    }
+  },
+});
+
+// Pass `mcpUserId` for MCP calls, which have no signed-in session.
+async function requireRecipeForTodo(
+  ctx: MutationCtx,
+  todoId: Id<"todos">,
+  mcpUserId?: string,
+) {
+  const userId = mcpUserId ?? (await requireAppUserId(ctx));
   const todo = await ctx.db.get(todoId);
 
   if (!todo) {

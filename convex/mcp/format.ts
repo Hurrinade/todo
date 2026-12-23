@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { Doc } from "../_generated/dataModel";
 import { getAppErrorMessage } from "../shared/errors";
+import { RECIPE_CATEGORIES } from "../shared/recipe";
 import { getTodoNoteText, getTodoTitleText } from "../shared/todo";
 import type { TodoRecord } from "../shared/todoRecord";
 
@@ -39,6 +40,62 @@ export const todoListOutputSchema = z.object({
     }),
   ),
 });
+
+const recipeSummaryOutputSchema = z.object({
+  todo_id: z.string(),
+  list_id: z.string(),
+  title: z.string(),
+  status: z.enum(["importing", "ready", "failed"]),
+  import_error: z.string().nullable(),
+  source_url: z.string().nullable(),
+  categories: z.array(z.enum(RECIPE_CATEGORIES)),
+  updated_at: z.string(),
+});
+
+export const recipeSummariesOutputSchema = z.array(recipeSummaryOutputSchema);
+
+export const recipeOutputSchema = recipeSummaryOutputSchema.extend({
+  total_minutes: z.number().nullable(),
+  servings: z.string().nullable(),
+  ingredients: z.array(z.string()),
+  steps: z.array(z.string()),
+  has_image: z.boolean(),
+  page_text: z.string().nullable(),
+});
+
+type RecipeRecord = { recipe: Doc<"recipes">; title: string };
+
+export function formatRecipeSummary({
+  recipe,
+  title,
+}: RecipeRecord): z.output<typeof recipeSummaryOutputSchema> {
+  return {
+    todo_id: recipe.todoId,
+    list_id: recipe.listId,
+    title,
+    status: recipe.status,
+    import_error: recipe.errorMessage ?? null,
+    source_url: recipe.sourceUrl ?? null,
+    categories: recipe.categories ?? [],
+    updated_at: formatTimestamp(recipe.updatedAt),
+  };
+}
+
+export function formatRecipe(
+  record: RecipeRecord,
+): z.output<typeof recipeOutputSchema> {
+  const { recipe } = record;
+
+  return {
+    ...formatRecipeSummary(record),
+    total_minutes: recipe.totalMinutes ?? null,
+    servings: recipe.servings ?? null,
+    ingredients: recipe.ingredients,
+    steps: recipe.steps,
+    has_image: recipe.imageId !== undefined,
+    page_text: recipe.pageText ?? null,
+  };
+}
 
 export function formatTodoList(record: {
   list: Doc<"todoLists">;
