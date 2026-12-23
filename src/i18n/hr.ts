@@ -284,6 +284,19 @@ export const hr: Messages = {
     search: "Pretraži recepte",
     noMatch: (query: string) => `Nijedan recept ne odgovara „${query}”.`,
     open: (title: string) => `Otvori ${title}`,
+    categories: {
+      poultry: "Perad",
+      fish: "Riba",
+      pork: "Svinjetina",
+      beef: "Govedina",
+      lamb: "Janjetina",
+      vegetarian: "Bez mesa",
+      dessert: "Slatko",
+      other: "Ostalo",
+    },
+    uncategorized: "Nerazvrstano",
+    openCategory: (category: string, total: number) =>
+      `Prikaži sve: ${category} (${total})`,
     savingCopy: "Spremam kopiju",
     justAdded: "Upravo dodano",
     cardFailed: "Poveznica nije podržana",
@@ -341,6 +354,7 @@ export const hr: Messages = {
     editor: {
       minutes: "Ukupno minuta",
       servings: "Porcije",
+      categories: "Kategorije",
       ingredients: "Sastojci, jedan po retku",
       ingredientsPlaceholder: "500 g brašna\n2 jaja\nPrstohvat soli",
       steps: "Priprema, jedan korak po retku",

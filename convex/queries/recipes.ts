@@ -104,6 +104,7 @@ export const list = query({
                 sourceUrl: recipe.sourceUrl,
                 totalMinutes: recipe.totalMinutes,
                 servings: recipe.servings,
+                categories: recipe.categories,
                 imageUrl: recipe.imageId
                   ? await ctx.storage.getUrl(recipe.imageId)
                   : null,

@@ -106,7 +106,8 @@ its todo; the todo title is the recipe name and its note holds family notes.
 Pages without that data, or sites that block server requests, keep the link
 and can be retried. The text of a page without recipe data is kept too, so a
 scheduled agent can fill the recipe in over MCP even if the page goes away. The
-same agent sets recipe categories; see [Recipe agent](docs/recipe-agent.md). Recipe todos cannot be completed, so the two-week cleanup
+same agent sets recipe categories, which the recipe editor can correct. Lists
+of seven or more recipes show one shelf per category; see [Recipe agent](docs/recipe-agent.md). Recipe todos cannot be completed, so the two-week cleanup
 of completed todos never touches them.
 
 Typing a name instead of a link starts a recipe without a source, written in

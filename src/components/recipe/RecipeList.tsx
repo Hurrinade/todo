@@ -1,11 +1,16 @@
 import { api } from "@convex/_generated/api";
-import { getRecipeHost } from "@convex/shared/recipe";
+import {
+  getRecipeHost,
+  RECIPE_CATEGORIES,
+  type RecipeCategory,
+} from "@convex/shared/recipe";
 import { useQuery } from "convex/react";
-import { ChefHat, Link2, Search } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, ChefHat, ChevronRight, Link2, Search } from "lucide-react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks";
 import type { Messages } from "@/i18n";
@@ -17,18 +22,31 @@ import {
   normalizeRecipeSearch,
 } from "@/utils";
 
-// Search shows once a list no longer fits on a phone screen.
-const SEARCH_MIN_RECIPES = 7;
+// Search and category shelves show once a list no longer fits on a phone
+// screen.
+const LONG_LIST_MIN_RECIPES = 7;
+
+type RecipeShelfKey = RecipeCategory | "uncategorized";
+
+type RecipeShelf = {
+  key: RecipeShelfKey;
+  recipes: RecipeListItem[];
+};
 
 type RecipeListProps = {
   listId: TodoListSummary["_id"];
 };
 
-// A recipe list as a photo gallery. Each card opens the saved copy on the
-// todo detail route, where recipes are also deleted.
+/**
+ * A recipe list as a photo gallery. Long lists show a shelf per category, and
+ * a shelf's heading opens the whole category. Each card opens the saved copy
+ * on the todo detail route, where recipes are also deleted.
+ */
 export function RecipeList({ listId }: RecipeListProps) {
   const recipes = useQuery(api.queries.recipes.list, { listId });
   const [search, setSearch] = useState("");
+  const [openKey, setOpenKey] = useState<RecipeShelfKey | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const t = useT();
 
   if (recipes === undefined) {
@@ -50,17 +68,49 @@ export function RecipeList({ listId }: RecipeListProps) {
   }
 
   const query = normalizeRecipeSearch(search);
+  const isLongList = recipes.length >= LONG_LIST_MIN_RECIPES;
+  const shelves = isLongList ? getRecipeShelves(recipes) : [];
+  // An open category closes by itself when its last recipe leaves it.
+  const openShelf = shelves.find((shelf) => shelf.key === openKey);
+  const visibleRecipes = openShelf?.recipes ?? recipes;
   const matches = query
-    ? recipes.filter((item) =>
+    ? visibleRecipes.filter((item) =>
         normalizeRecipeSearch(
           `${getTodoTitleText(item.title)} ${item.recipe?.sourceUrl ?? ""}`,
         ).includes(query),
       )
-    : recipes;
+    : visibleRecipes;
+
+  const showShelf = (key: RecipeShelfKey | null) => {
+    setOpenKey(key);
+    setSearch("");
+    rootRef.current?.scrollIntoView({ block: "start" });
+  };
 
   return (
-    <div className="@container flex flex-col gap-3">
-      {recipes.length >= SEARCH_MIN_RECIPES || search ? (
+    <div ref={rootRef} className="@container flex flex-col gap-3">
+      {openShelf ? (
+        <div className="flex min-w-0 items-center gap-1 px-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-mobile"
+            aria-label={t.recipe.back}
+            onClick={() => {
+              showShelf(null);
+            }}
+          >
+            <ArrowLeft />
+          </Button>
+          <h2 className="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
+            <span className="truncate">{getShelfTitle(openShelf.key, t)}</span>
+            <span className="font-normal text-muted-foreground tabular-nums">
+              {openShelf.recipes.length}
+            </span>
+          </h2>
+        </div>
+      ) : null}
+      {isLongList || search ? (
         <div className="relative px-1">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -75,7 +125,17 @@ export function RecipeList({ listId }: RecipeListProps) {
           />
         </div>
       ) : null}
-      {matches.length === 0 ? (
+      {shelves.length > 0 && !openShelf && !query ? (
+        shelves.map((shelf) => (
+          <RecipeShelfRow
+            key={shelf.key}
+            shelf={shelf}
+            onOpen={() => {
+              showShelf(shelf.key);
+            }}
+          />
+        ))
+      ) : matches.length === 0 ? (
         <p className="px-1 py-6 text-center text-sm text-muted-foreground">
           {t.recipe.noMatch(search.trim())}
         </p>
@@ -92,7 +152,86 @@ export function RecipeList({ listId }: RecipeListProps) {
   );
 }
 
-function RecipeCard({ item }: { item: RecipeListItem }) {
+// One category as a row that scrolls sideways.
+function RecipeShelfRow({
+  shelf,
+  onOpen,
+}: {
+  shelf: RecipeShelf;
+  onOpen: () => void;
+}) {
+  const t = useT();
+  const title = getShelfTitle(shelf.key, t);
+  const total = shelf.recipes.length;
+
+  return (
+    <section className="flex min-w-0 flex-col">
+      <h2>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-label={t.recipe.openCategory(title, total)}
+          onClick={onOpen}
+          className="h-11 w-full justify-start gap-2 px-2 text-lg font-semibold pointer-fine:h-9"
+        >
+          {title}
+          <span className="font-normal text-muted-foreground tabular-nums">
+            {total}
+          </span>
+          <ChevronRight className="ml-auto size-5" />
+        </Button>
+      </h2>
+      <ul className="flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
+        {shelf.recipes.map((item) => (
+          <li
+            key={item._id}
+            className="w-[41%] shrink-0 snap-start @xl:w-[28%] @4xl:w-[21%]"
+          >
+            <RecipeCard item={item} compact />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Groups recipes by category, biggest first. A recipe with two categories is
+ * in both. Recipes nobody categorized yet, like new ones, come first. Empty
+ * when nothing is categorized, so those lists stay a plain gallery.
+ */
+function getRecipeShelves(recipes: RecipeListItem[]): RecipeShelf[] {
+  const categorized = RECIPE_CATEGORIES.map((category) => ({
+    key: category,
+    recipes: recipes.filter((item) =>
+      item.recipe?.categories?.includes(category),
+    ),
+  }))
+    .filter((shelf) => shelf.recipes.length > 0)
+    .sort((a, b) => b.recipes.length - a.recipes.length);
+  const uncategorized = recipes.filter(
+    (item) => !item.recipe?.categories?.length,
+  );
+
+  return categorized.length > 0 && uncategorized.length > 0
+    ? [{ key: "uncategorized", recipes: uncategorized }, ...categorized]
+    : categorized;
+}
+
+function getShelfTitle(key: RecipeShelfKey, t: Messages) {
+  return key === "uncategorized"
+    ? t.recipe.uncategorized
+    : t.recipe.categories[key];
+}
+
+// Compact cards leave out the time and servings.
+function RecipeCard({
+  item,
+  compact = false,
+}: {
+  item: RecipeListItem;
+  compact?: boolean;
+}) {
   const navigate = useNavigate();
   const title = getTodoTitleText(item.title);
   const t = useT();
@@ -140,9 +279,11 @@ function RecipeCard({ item }: { item: RecipeListItem }) {
         >
           {title}
         </p>
-        <p className="min-h-[1lh] truncate text-xs text-muted-foreground">
-          {recipe ? getRecipeCardDetails(recipe, t) : null}
-        </p>
+        {compact ? null : (
+          <p className="min-h-[1lh] truncate text-xs text-muted-foreground">
+            {recipe ? getRecipeCardDetails(recipe, t) : null}
+          </p>
+        )}
       </div>
     </button>
   );

@@ -197,3 +197,23 @@ test("live recipe reads clear after session revocation and writes still require 
     }),
   ).rejects.toThrow("You must be signed in.");
 });
+
+test("editing a recipe keeps its categories unless they are changed", async () => {
+  const { t, cook, recipeId, todoId } = await setup();
+  await t.mutation(internal.mutations.recipes.setCategoriesForUser, {
+    userId: cook.userId,
+    recipes: [{ todoId, categories: ["poultry"] }],
+  });
+  const edit = { todoId, ingredients: [RICE], steps: ["Boil."] };
+  const getCategories = () =>
+    t.run(async (ctx) => (await ctx.db.get(recipeId))?.categories);
+
+  await cook.client.mutation(api.mutations.recipes.updateContent, edit);
+  expect(await getCategories()).toEqual(["poultry"]);
+
+  await cook.client.mutation(api.mutations.recipes.updateContent, {
+    ...edit,
+    categories: ["vegetarian"],
+  });
+  expect(await getCategories()).toEqual(["vegetarian"]);
+});

@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { RECIPE_CATEGORIES, type RecipeCategory } from "@convex/shared/recipe";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 
@@ -6,6 +7,7 @@ import { RECIPE_SECTION_HEADING } from "@/components/recipe/recipe-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useT } from "@/hooks";
 import { translateAppError } from "@/i18n";
 import { useNetworkStore } from "@/stores";
@@ -34,6 +36,9 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
   const [servings, setServings] = useState(recipe.servings ?? "");
   const [ingredients, setIngredients] = useState(recipe.ingredients.join("\n"));
   const [steps, setSteps] = useState(recipe.steps.join("\n\n"));
+  // Undefined until changed here, so saving never touches categories an agent
+  // set in the meantime.
+  const [categories, setCategories] = useState<RecipeCategory[]>();
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -59,6 +64,7 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
         servings,
         ingredients: ingredients.split("\n"),
         steps: steps.split("\n"),
+        categories,
       });
       onDone();
     } catch (saveError) {
@@ -102,6 +108,34 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
             className="h-11 pointer-fine:h-9"
           />
         </Field>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-2">
+        <span id="recipe-categories" className={RECIPE_SECTION_HEADING}>
+          {t.recipe.editor.categories}
+        </span>
+        <ToggleGroup
+          type="multiple"
+          variant="outline"
+          aria-labelledby="recipe-categories"
+          value={categories ?? recipe.categories ?? []}
+          onValueChange={(values) => {
+            setCategories(
+              RECIPE_CATEGORIES.filter((category) => values.includes(category)),
+            );
+          }}
+          className="w-full flex-wrap"
+        >
+          {RECIPE_CATEGORIES.map((category) => (
+            <ToggleGroupItem
+              key={category}
+              value={category}
+              className="h-11 px-3.5 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-fine:h-9"
+            >
+              {t.recipe.categories[category]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
       </div>
 
       <Field id="recipe-ingredients" label={t.recipe.editor.ingredients}>
