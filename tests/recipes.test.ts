@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { convexTest } from "convex-test";
+import sharp from "sharp";
 
 import { internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
@@ -74,6 +75,53 @@ test("a finished import names the todo and deleting it removes the copy", async 
     image: await ctx.storage.getUrl(imageId),
   }));
   expect(removed).toEqual({ recipe: null, image: null });
+});
+
+test("converting saved photos swaps in a small WebP and keeps unreadable ones", async () => {
+  const { t, listId, todoId, recipeId } = await setup();
+  const jpeg = await sharp({
+    create: { width: 3200, height: 1600, channels: 3, background: "#a33" },
+  })
+    .jpeg()
+    .toBuffer();
+  const ids = await t.run(async (ctx) => {
+    const bigId = await ctx.storage.store(new Blob([new Uint8Array(jpeg)]));
+    const brokenId = await ctx.storage.store(new Blob(["img"]));
+    await ctx.db.patch(recipeId, { imageId: bigId });
+    const brokenRecipeId = await ctx.db.insert("recipes", {
+      listId,
+      todoId,
+      status: "ready",
+      imageId: brokenId,
+      ingredients: [],
+      steps: [],
+      updatedAt: 0,
+    });
+
+    return { bigId, brokenId, brokenRecipeId };
+  });
+
+  await t.action(internal.system.recipeImages.convertSavedPhotos, {});
+
+  const saved = await t.run(async (ctx) => {
+    const imageId = (await ctx.db.get(recipeId))?.imageId;
+    const photo = imageId && (await ctx.storage.get(imageId));
+
+    return {
+      photo: photo ? await photo.arrayBuffer() : null,
+      original: await ctx.storage.getUrl(ids.bigId),
+      brokenId: (await ctx.db.get(ids.brokenRecipeId))?.imageId,
+      broken: await ctx.storage.getUrl(ids.brokenId),
+    };
+  });
+  expect(saved.photo && (await sharp(saved.photo).metadata())).toMatchObject({
+    format: "webp",
+    width: 1600,
+    height: 800,
+  });
+  expect(saved.original).toBeNull();
+  expect(saved.brokenId).toBe(ids.brokenId);
+  expect(saved.broken).not.toBeNull();
 });
 
 test("recipe todos cannot be completed or created as plain todos", async () => {

@@ -40,6 +40,7 @@ import type * as shared_todoLists from "../shared/todoLists.js";
 import type * as shared_todoOrder from "../shared/todoOrder.js";
 import type * as shared_todoRecord from "../shared/todoRecord.js";
 import type * as system_identityLinks from "../system/identityLinks.js";
+import type * as system_recipeImages from "../system/recipeImages.js";
 import type * as system_recipeImport from "../system/recipeImport.js";
 import type * as system_recipes from "../system/recipes.js";
 import type * as system_todoBatches from "../system/todoBatches.js";
@@ -85,6 +86,7 @@ declare const fullApi: ApiFromModules<{
   "shared/todoOrder": typeof shared_todoOrder;
   "shared/todoRecord": typeof shared_todoRecord;
   "system/identityLinks": typeof system_identityLinks;
+  "system/recipeImages": typeof system_recipeImages;
   "system/recipeImport": typeof system_recipeImport;
   "system/recipes": typeof system_recipes;
   "system/todoBatches": typeof system_todoBatches;
