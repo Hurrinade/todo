@@ -231,7 +231,7 @@ function RecipeShelfRow({
           <ChevronRight className="ml-auto size-5" />
         </Button>
       </h2>
-      <ul className="flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
+      <ul className="no-scrollbar flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pt-1 pb-2">
         {shelf.recipes.map((item) => (
           <li
             key={item._id}
