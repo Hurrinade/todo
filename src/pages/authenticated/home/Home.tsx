@@ -39,9 +39,20 @@ export default function Home() {
     const selectedListId = detailListId ?? activeListId;
 
     setActiveListId(selectedListId);
+
+    if (locationState?.openedFromList) {
+      void navigate(-1);
+      return;
+    }
+
     void navigate("/home", {
       replace: true,
-      state: selectedListId ? { selectedListId } : undefined,
+      state: selectedListId
+        ? {
+            selectedListId,
+            openRecipeShelf: locationState?.openRecipeShelf,
+          }
+        : undefined,
     });
   };
 
@@ -50,7 +61,8 @@ export default function Home() {
   ) => {
     setActiveListId(nextActiveListId);
 
-    if (todoId) {
+    // An open recipe category belongs to the list being left.
+    if (todoId || locationState?.openRecipeShelf) {
       void navigate("/home", {
         replace: true,
         state: nextActiveListId

@@ -1,5 +1,6 @@
 import type { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import type { RecipeCategory } from "@convex/shared/recipe";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { ReactNode } from "react";
 
@@ -9,7 +10,15 @@ export type TodoListKind = FunctionArgs<
 
 export type TodoWorkspaceLocationState = {
   selectedListId?: Id<"todoLists">;
+  // The open category of a recipe list. It lives in history so the phone's
+  // back button returns to the shelves.
+  openRecipeShelf?: RecipeShelfKey;
+  // The entry before this one is the view it was opened from, so closing steps
+  // back instead of leaving a duplicate entry.
+  openedFromList?: boolean;
 };
+
+export type RecipeShelfKey = RecipeCategory | "uncategorized";
 
 export type TodoTitleContent = FunctionArgs<
   typeof api.mutations.todos.create
