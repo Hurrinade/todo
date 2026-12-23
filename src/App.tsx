@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router";
 
 import OfflineBanner from "@/components/common/OfflineBanner";
+import { Toaster } from "@/components/ui/sonner";
 import { Spinner } from "@/components/ui/spinner";
 import { useT } from "@/hooks";
 import Root from "@/pages/Root";
@@ -54,6 +55,11 @@ function App() {
           <Spinner />
         </div>
       </AuthLoading>
+      <Toaster
+        position="bottom-right"
+        duration={2000}
+        mobileOffset={{ bottom: "calc(1rem + env(safe-area-inset-bottom))" }}
+      />
     </div>
   );
 }

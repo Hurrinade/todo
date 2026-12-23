@@ -210,6 +210,8 @@ export const en = {
     useSaved: "Discard my draft",
     notePlaceholder: "Add a note…",
     unavailable: "Todo unavailable",
+    unavailableDescription:
+      "It was deleted, or you are not a member of its list. To join, ask the list owner for an invite link.",
     backToWorkspace: "Back to workspace",
     closeDetails: "Close details",
     resizePanel: "Resize todo detail panel",

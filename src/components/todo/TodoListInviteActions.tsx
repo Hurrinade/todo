@@ -1,7 +1,8 @@
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
-import { Check, Link2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Link2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,48 +25,31 @@ export function TodoListInviteActions({ list }: { list: TodoListSummary }) {
   const clearError = useTodoErrorStore((state) => state.clearErrorMessage);
   const showError = useTodoErrorStore((state) => state.setUnknownErrorMessage);
   const t = useT();
-  const [status, setStatus] = useState<"idle" | "creating" | "copied">("idle");
+  const [isCreating, setIsCreating] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const createInvite = useMutation(api.mutations.todoInvites.create);
 
-  useEffect(() => {
-    if (status !== "copied") {
-      return;
-    }
-    const timeout = window.setTimeout(() => {
-      setStatus("idle");
-    }, 2000);
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [status]);
-
   const handleGenerateInvite = async () => {
     clearError();
-    setStatus("creating");
+    setIsCreating(true);
     try {
       const invite = await createInvite({ listId: list._id });
       const link = new URL(`/invite/${invite.token}`, window.location.origin)
         .href;
       try {
         await navigator.clipboard.writeText(link);
-        setStatus("copied");
+        toast.success(t.lists.inviteCopied);
       } catch {
         setManualLink(link);
-        setStatus("idle");
       }
     } catch (error) {
       showError(error);
-      setStatus("idle");
+    } finally {
+      setIsCreating(false);
     }
   };
 
-  const label =
-    status === "creating"
-      ? t.lists.generatingInvite
-      : status === "copied"
-        ? t.lists.inviteCopied
-        : t.lists.copyInvite;
+  const label = isCreating ? t.lists.generatingInvite : t.lists.copyInvite;
 
   return (
     <Popover
@@ -83,16 +67,12 @@ export function TodoListInviteActions({ list }: { list: TodoListSummary }) {
               type="button"
               variant="ghost"
               size="icon-mobile"
-              disabled={!isOnline || status === "creating"}
+              disabled={!isOnline || isCreating}
               onClick={() => void handleGenerateInvite()}
               aria-label={label}
               className="shrink-0 text-foreground/85"
             >
-              {status === "copied" ? (
-                <Check className="size-4 text-success" />
-              ) : (
-                <Link2 className="size-[18px]" />
-              )}
+              <Link2 className="size-[18px]" />
               <span className="sr-only" role="status">
                 {label}
               </span>

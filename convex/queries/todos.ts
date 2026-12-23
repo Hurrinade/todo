@@ -3,9 +3,15 @@ import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import { query } from "../_generated/server";
-import { getAppUserId, requireListAccess } from "../shared/auth";
+import {
+  getAppUserId,
+  getListMembership,
+  requireListAccess,
+} from "../shared/auth";
 import { getRecipeView } from "../shared/recipe";
 
+// Null when the todo is gone or the viewer is not on its list. Anyone can open
+// a copied todo URL, so this is an expected state and must not fail the page.
 export const get = query({
   args: {
     todoId: v.id("todos"),
@@ -19,7 +25,10 @@ export const get = query({
       return null;
     }
 
-    await requireListAccess(ctx, todo.listId, userId);
+    if (!(await getListMembership(ctx, todo.listId, userId))) {
+      return null;
+    }
+
     const list = await ctx.db.get(todo.listId);
 
     if (!list) {
