@@ -1,13 +1,9 @@
 import { api } from "@convex/_generated/api";
-import {
-  getRecipeHost,
-  RECIPE_CATEGORIES,
-  type RecipeCategory,
-} from "@convex/shared/recipe";
+import { getRecipeHost, RECIPE_CATEGORIES } from "@convex/shared/recipe";
 import { useQuery } from "convex/react";
 import { ArrowLeft, ChefHat, ChevronRight, Link2, Search } from "lucide-react";
-import { useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useState } from "react";
+import { useLocation, useMatch, useNavigate } from "react-router";
 
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { Button } from "@/components/ui/button";
@@ -15,7 +11,12 @@ import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks";
 import type { Messages } from "@/i18n";
 import { cn } from "@/lib/utils";
-import type { RecipeListItem, TodoListSummary } from "@/types";
+import type {
+  RecipeListItem,
+  RecipeShelfKey,
+  TodoListSummary,
+  TodoWorkspaceLocationState,
+} from "@/types";
 import {
   getServingCount,
   getTodoTitleText,
@@ -25,8 +26,6 @@ import {
 // Search and category shelves show once a list no longer fits on a phone
 // screen.
 const LONG_LIST_MIN_RECIPES = 7;
-
-type RecipeShelfKey = RecipeCategory | "uncategorized";
 
 type RecipeShelf = {
   key: RecipeShelfKey;
@@ -44,9 +43,7 @@ type RecipeListProps = {
  */
 export function RecipeList({ listId }: RecipeListProps) {
   const recipes = useQuery(api.queries.recipes.list, { listId });
-  const [search, setSearch] = useState("");
-  const [openKey, setOpenKey] = useState<RecipeShelfKey | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const { openShelfKey, showShelf } = useRecipeShelfNavigation(listId);
   const t = useT();
 
   if (recipes === undefined) {
@@ -67,11 +64,33 @@ export function RecipeList({ listId }: RecipeListProps) {
     );
   }
 
+  // The key starts each view at the top with an empty search.
+  return (
+    <RecipeGallery
+      key={openShelfKey ?? "shelves"}
+      recipes={recipes}
+      openShelfKey={openShelfKey}
+      onShowShelf={showShelf}
+    />
+  );
+}
+
+function RecipeGallery({
+  recipes,
+  openShelfKey,
+  onShowShelf,
+}: {
+  recipes: RecipeListItem[];
+  openShelfKey: RecipeShelfKey | undefined;
+  onShowShelf: (key: RecipeShelfKey | undefined) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const t = useT();
   const query = normalizeRecipeSearch(search);
   const isLongList = recipes.length >= LONG_LIST_MIN_RECIPES;
   const shelves = isLongList ? getRecipeShelves(recipes) : [];
   // An open category closes by itself when its last recipe leaves it.
-  const openShelf = shelves.find((shelf) => shelf.key === openKey);
+  const openShelf = shelves.find((shelf) => shelf.key === openShelfKey);
   const visibleRecipes = openShelf?.recipes ?? recipes;
   const matches = query
     ? visibleRecipes.filter((item) =>
@@ -81,14 +100,11 @@ export function RecipeList({ listId }: RecipeListProps) {
       )
     : visibleRecipes;
 
-  const showShelf = (key: RecipeShelfKey | null) => {
-    setOpenKey(key);
-    setSearch("");
-    rootRef.current?.scrollIntoView({ block: "start" });
-  };
-
   return (
-    <div ref={rootRef} className="@container flex flex-col gap-3">
+    <div
+      ref={scrollToStart}
+      className="@container flex scroll-mt-2.5 flex-col gap-3"
+    >
       {openShelf ? (
         <div className="flex min-w-0 items-center gap-1 px-1">
           <Button
@@ -97,7 +113,7 @@ export function RecipeList({ listId }: RecipeListProps) {
             size="icon-mobile"
             aria-label={t.recipe.back}
             onClick={() => {
-              showShelf(null);
+              onShowShelf(undefined);
             }}
           >
             <ArrowLeft />
@@ -131,7 +147,7 @@ export function RecipeList({ listId }: RecipeListProps) {
             key={shelf.key}
             shelf={shelf}
             onOpen={() => {
-              showShelf(shelf.key);
+              onShowShelf(shelf.key);
             }}
           />
         ))
@@ -150,6 +166,40 @@ export function RecipeList({ listId }: RecipeListProps) {
       )}
     </div>
   );
+}
+
+function scrollToStart(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: "start" });
+}
+
+/**
+ * Keeps the open category in the browser history. On wide screens the list
+ * stays usable next to an open recipe; changing the category there keeps the
+ * recipe open.
+ */
+function useRecipeShelfNavigation(listId: TodoListSummary["_id"]) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isDetailOpen = useMatch("/home/todos/:todoId") != null;
+  const locationState = location.state as TodoWorkspaceLocationState | null;
+
+  const showShelf = (key: RecipeShelfKey | undefined) => {
+    if (!isDetailOpen && key === undefined && locationState?.openedFromList) {
+      void navigate(-1);
+      return;
+    }
+
+    void navigate(isDetailOpen ? location.pathname : "/home", {
+      replace: isDetailOpen || key === undefined,
+      state: {
+        selectedListId: listId,
+        openRecipeShelf: key,
+        openedFromList: !isDetailOpen && key !== undefined,
+      } satisfies TodoWorkspaceLocationState,
+    });
+  };
+
+  return { openShelfKey: locationState?.openRecipeShelf, showShelf };
 }
 
 // One category as a row that scrolls sideways.
@@ -233,6 +283,8 @@ function RecipeCard({
   compact?: boolean;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isDetailOpen = useMatch("/home/todos/:todoId") != null;
   const title = getTodoTitleText(item.title);
   const t = useT();
   const { recipe } = item;
@@ -241,8 +293,15 @@ function RecipeCard({
     <button
       type="button"
       onClick={() => {
+        const locationState =
+          location.state as TodoWorkspaceLocationState | null;
+
         void navigate(`/home/todos/${item._id}`, {
-          state: { selectedListId: item.listId },
+          state: {
+            selectedListId: item.listId,
+            openRecipeShelf: locationState?.openRecipeShelf,
+            openedFromList: !isDetailOpen,
+          } satisfies TodoWorkspaceLocationState,
         });
       }}
       className="group flex size-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card text-left text-card-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
