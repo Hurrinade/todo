@@ -4,7 +4,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { RECIPE_CATEGORIES } from "../shared/recipe";
-import { MAX_TODOS_PER_BATCH } from "../shared/todo";
+import { MAX_TITLE_LENGTH, MAX_TODOS_PER_BATCH } from "../shared/todo";
 import { storeRecipeImage } from "../system/recipeImport";
 import {
   formatRecipe,
@@ -20,6 +20,8 @@ import {
 
 const DEFAULT_LIST_TODOS_LIMIT = 50;
 const MAX_LIST_TODOS_LIMIT = 100;
+// Scans one query call makes before it may return an empty page.
+const MAX_SCANS_PER_CALL = 10;
 
 const readAnnotations = {
   readOnlyHint: true,
@@ -84,7 +86,7 @@ export function createRiTodoMcpServer(ctx: ActionCtx, userId: string) {
     "list_todos",
     {
       title: "List todos",
-      description: `List todos one page at a time, in list order. Returns open todos unless completed is true. Omit list_id and section_id to walk every list. Pages hold up to limit todos (default ${DEFAULT_LIST_TODOS_LIMIT}, max ${MAX_LIST_TODOS_LIMIT}) from a single list and can be shorter; pass next_cursor back with the same filters until it is null.`,
+      description: `List todos one page at a time, in list order. Returns open todos unless completed is true. Omit list_id and section_id to walk every list. To find todos by title, pass query instead of reading every page. Pages hold up to limit todos (default ${DEFAULT_LIST_TODOS_LIMIT}, max ${MAX_LIST_TODOS_LIMIT}) from a single list, or from several with query, and can be shorter or empty; pass next_cursor back with the same filters until it is null.`,
       inputSchema: z.object({
         list_id: z
           .string()
@@ -94,6 +96,15 @@ export function createRiTodoMcpServer(ctx: ActionCtx, userId: string) {
           .string()
           .optional()
           .describe("Limit results to one section ID."),
+        query: z
+          .string()
+          .trim()
+          .min(1)
+          .max(MAX_TITLE_LENGTH)
+          .optional()
+          .describe(
+            "Only todos whose title contains this text. Ignores case and accents. Notes are not searched.",
+          ),
         completed: z
           .boolean()
           .default(false)
@@ -118,14 +129,38 @@ export function createRiTodoMcpServer(ctx: ActionCtx, userId: string) {
     },
     (args) =>
       runMcpTool(async () => {
-        const result = await ctx.runQuery(internal.mcp.queries.listTodos, {
+        const { query } = args;
+        const filters = {
           userId,
           listId: args.list_id,
           sectionId: args.section_id,
           completed: args.completed,
           limit: args.limit,
-          cursor: args.cursor,
-        });
+        };
+        const readPage = (cursor: string | undefined) =>
+          query === undefined
+            ? ctx.runQuery(internal.mcp.queries.listTodos, {
+                ...filters,
+                cursor,
+              })
+            : ctx.runQuery(internal.mcp.queries.findTodos, {
+                ...filters,
+                query,
+                cursor,
+              });
+        let result = await readPage(args.cursor);
+
+        // An empty page looks like "no match" to an agent, so scan on for it.
+        for (
+          let scans = 1;
+          query !== undefined &&
+          result.records.length === 0 &&
+          result.nextCursor !== null &&
+          scans < MAX_SCANS_PER_CALL;
+          scans++
+        ) {
+          result = await readPage(result.nextCursor);
+        }
 
         return {
           todos: result.records.map(formatTodo),

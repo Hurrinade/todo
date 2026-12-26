@@ -184,6 +184,13 @@ that `ritodo` is enabled.
 list at a time (`limit` defaults to 50, max 100); pass `next_cursor` back until
 it is null. Omit `list_id` and `section_id` to walk every accessible list.
 
+Pass `query` to `list_todos` to find todos by title. It matches any part of the
+title and ignores case, accents and extra spaces, so `cesnjak` finds
+`Češnjak`; notes are not searched. A page can then hold matches from several
+lists. It can also be empty with a `next_cursor` in very large accounts, so
+only a null `next_cursor` means the search is finished. Convex still reads
+every todo it checks; the saving is in calls and response size.
+
 `create_todos` creates up to 50 todos in one transaction. Every tool declares
 an `outputSchema` for its `structuredContent`.
 
