@@ -1,5 +1,5 @@
 import { AuthLoading, useConvexAuth } from "convex/react";
-import { lazy, Suspense, useDeferredValue } from "react";
+import { Suspense, useDeferredValue } from "react";
 import {
   Navigate,
   Outlet,
@@ -14,16 +14,17 @@ import { Toaster } from "@/components/ui/sonner";
 import { Spinner } from "@/components/ui/spinner";
 import { envConfig } from "@/config/env";
 import { useT } from "@/hooks";
+import { lazyPage } from "@/lib/lazy-page";
 import Root from "@/pages/Root";
 
-const Home = lazy(() => import("@/pages/authenticated/home/Home"));
-const TodoDetail = lazy(
+const Home = lazyPage(() => import("@/pages/authenticated/home/Home"));
+const TodoDetail = lazyPage(
   () => import("@/pages/authenticated/home/todos/TodoDetail"),
 );
-const ShareRecipe = lazy(
+const ShareRecipe = lazyPage(
   () => import("@/pages/authenticated/share/ShareRecipe"),
 );
-const Invite = lazy(() => import("@/pages/unauthenticated/invite/Invite"));
+const Invite = lazyPage(() => import("@/pages/unauthenticated/invite/Invite"));
 
 // Where Convex Auth keeps the refresh token. If a new version of the library
 // moves it, Home just waits for the session before it mounts.

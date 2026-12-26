@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -7,6 +7,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useT } from "@/hooks";
+import { lazyPage } from "@/lib/lazy-page";
 import { cn } from "@/lib/utils";
 
 type TodoListEmojiPickerProps = {
@@ -23,8 +24,9 @@ type EmojiMartSelection = {
 };
 
 const DEFAULT_LIST_EMOJI = "📝";
-const TodoListEmojiPickerContent = lazy(
+const TodoListEmojiPickerContent = lazyPage(
   () => import("@/components/todo/TodoListEmojiPickerContent"),
+  { isRoute: false },
 );
 
 export function TodoListEmojiPicker({

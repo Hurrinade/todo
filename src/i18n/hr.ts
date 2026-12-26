@@ -34,6 +34,8 @@ export const hr: Messages = {
     processing: "Obrađujem...",
     done: "Gotovo",
     retry: "Pokušaj ponovno",
+    loadFailed: "Nije učitano. Možda postoji nova verzija.",
+    reloadWithoutDrafts: "Učitaj bez nespremljenog teksta",
     loadingPage: "Učitavam stranicu",
     offline: "Niste povezani.",
     offlineBanner:
