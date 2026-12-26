@@ -166,6 +166,57 @@ describe("MCP todo functions", () => {
     expect(titles).toEqual(["A", "B", "C"]);
   });
 
+  test("find todos walks every match once and only in accessible lists", async () => {
+    const { t, regularListId, sectionedListId } = await setup();
+    const strangerId = "user_someone_else";
+    const strangerListId = await t.mutation(
+      internal.mutations.todoLists.createForUser,
+      { userId: strangerId, title: "Private", kind: "regular" },
+    );
+    await t.mutation(internal.mutations.todos.createManyForUser, {
+      userId,
+      todos: [
+        { listId: regularListId, title: "Češnjak" },
+        { listId: regularListId, title: "Milk" },
+        { listId: regularListId, title: "Kupi ČEŠNJAK" },
+        { listId: sectionedListId, title: "cesnjak" },
+      ],
+    });
+    await t.mutation(internal.mutations.todos.createManyForUser, {
+      userId: strangerId,
+      todos: [{ listId: strangerListId, title: "Private češnjak" }],
+    });
+
+    const titles: string[] = [];
+    let cursor: string | undefined;
+
+    do {
+      const page = await t.query(internal.mcp.queries.findTodos, {
+        userId,
+        query: "češnjak",
+        completed: false,
+        limit: 1,
+        cursor,
+      });
+      titles.push(
+        ...page.records.map(({ todo }) => getTodoTitleText(todo.title)),
+      );
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+
+    expect(titles).toEqual(["Češnjak", "Kupi ČEŠNJAK", "cesnjak"]);
+    await expectAppError(
+      t.query(internal.mcp.queries.findTodos, {
+        userId,
+        query: "češnjak",
+        listId: strangerListId,
+        completed: false,
+        limit: 1,
+      }),
+      "not_found",
+    );
+  });
+
   test("tools only expose app error messages", async () => {
     const appFailure = await runMcpTool(() =>
       Promise.reject(appError("not_found", "Todo was not found.")),
