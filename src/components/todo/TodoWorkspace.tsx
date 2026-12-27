@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
 import { MAX_RECIPE_URL_LENGTH } from "@convex/shared/recipe";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { CircleSlash } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -49,6 +49,7 @@ export function TodoWorkspace({
   detailPanel,
   onActiveListIdChange,
 }: TodoWorkspaceProps) {
+  const { isAuthenticated } = useConvexAuth();
   const lists = useQuery(api.queries.todoLists.list) ?? [];
 
   const createSection = useMutation(api.mutations.todoSections.create);
@@ -305,6 +306,12 @@ export function TodoWorkspace({
       throw error;
     }
   };
+
+  // Mounted early so the queries above travel with the session. Show nothing
+  // until the server has accepted it.
+  if (!isAuthenticated) {
+    return null;
+  }
 
   return (
     <main className="h-full w-full overflow-hidden bg-background text-foreground">
