@@ -104,9 +104,7 @@ export function SortableTodoSection({
             disabled={!isOnline}
             aria-label={t.todos.reorderSection}
             className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
-            ref={(element) => {
-              sectionHandleRef(element);
-            }}
+            ref={sectionHandleRef}
           >
             <GripVertical className="size-4" />
           </Button>

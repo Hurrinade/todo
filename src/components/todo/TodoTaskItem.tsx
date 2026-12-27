@@ -19,6 +19,7 @@ export type TodoTaskItemProps = {
   todo: TodoListItem;
   onToggleTodo: (todoId: TodoListItem["_id"]) => void;
   onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
+  /** Keep it stable: a new function makes dnd-kit register the handle again. */
   dragHandleRef?: (element: Element | null) => void;
   isReorderEnabled?: boolean;
 };
@@ -68,9 +69,7 @@ export function TodoTaskItem({
             aria-label={t.todos.reorder}
             data-swipe-ignore
             className="shrink-0 cursor-grab touch-none text-muted-foreground/65 hover:text-foreground disabled:cursor-default disabled:opacity-45"
-            ref={(element) => {
-              dragHandleRef?.(element);
-            }}
+            ref={dragHandleRef}
           >
             <GripVertical className="size-4" />
           </Button>
