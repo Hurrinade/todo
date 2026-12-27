@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeHost, getRecipeLinkLabel } from "@convex/shared/recipe";
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import {
   ArrowLeft,
@@ -63,6 +63,12 @@ export function RecipeDetailView({
   const { todo } = detail;
   const t = useT();
   const hasPhoto = Boolean(recipe.imageUrl);
+  // The photo of this recipe's card, if its list is loaded. It fills the space
+  // while the full photo downloads.
+  const cardPhotoUrl = useConvex()
+    .watchQuery(api.queries.recipes.list, { listId: todo.listId })
+    .localQueryResult()
+    ?.find((item) => item._id === todo._id)?.recipe?.imageUrl;
   const isEmpty = recipe.ingredients.length === 0 && recipe.steps.length === 0;
   const [isEditing, setIsEditing] = useState(
     recipe.status === "ready" && isEmpty,
@@ -104,7 +110,12 @@ export function RecipeDetailView({
           <img
             src={recipe.imageUrl ?? undefined}
             alt=""
-            className="aspect-4/3 max-h-[28rem] min-h-72 w-full object-cover @2xl:aspect-video"
+            style={{
+              backgroundImage: cardPhotoUrl
+                ? `url("${cardPhotoUrl}")`
+                : undefined,
+            }}
+            className="aspect-4/3 max-h-[28rem] min-h-72 w-full bg-cover bg-center object-cover @2xl:aspect-video"
           />
           <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-black/40 via-transparent via-35% to-black/80" />
           <RecipeHeader

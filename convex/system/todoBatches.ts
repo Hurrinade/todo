@@ -100,7 +100,7 @@ export async function deleteListTodos(
 
   await Promise.all([
     ...todos.map((todo) => ctx.db.delete(todo._id)),
-    ...recipes.map((recipe) => deleteRecipe(ctx, recipe._id, recipe.imageId)),
+    ...recipes.map((recipe) => deleteRecipe(ctx, recipe)),
   ]);
 
   if (todos.length === TODO_BATCH_SIZE || recipes.length === TODO_BATCH_SIZE) {

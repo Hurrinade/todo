@@ -345,6 +345,14 @@ function RecipeCard({
         {recipe?.imageUrl ? (
           <img
             src={recipe.imageUrl}
+            // The thumbnail is 640 px wide. Only the big cards on wide, dense
+            // screens need the full photo.
+            srcSet={
+              recipe.photoUrl && recipe.photoUrl !== recipe.imageUrl
+                ? `${recipe.imageUrl} 640w, ${recipe.photoUrl} 1600w`
+                : undefined
+            }
+            sizes="(min-width: 1800px) 22vw, 200px"
             alt=""
             loading="lazy"
             className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"

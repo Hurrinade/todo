@@ -10,6 +10,9 @@ import { internalAction, type ActionCtx } from "../_generated/server";
 // Sharp enough for the photo across the top of a recipe.
 const MAX_PHOTO_SIDE_PX = 1600;
 const WEBP_QUALITY = 80;
+// Covers a 4:3 card on 3x phones (up to 591 px) and 2x laptops (up to 578 px).
+const THUMBNAIL_SIZE_PX = { width: 640, height: 480 };
+const THUMBNAIL_QUALITY = 75;
 const CONVERT_BATCH_SIZE = 10;
 
 /**
@@ -60,6 +63,43 @@ export const convertSavedPhotos = internalAction({
         { cursor: continueCursor },
       );
     }
+  },
+});
+
+/**
+ * Makes the small copy of a recipe photo for the list cards. Runs after the
+ * recipe is saved, so a failure only leaves the cards with the full photo.
+ */
+export const createThumbnail = internalAction({
+  args: { recipeId: v.id("recipes"), imageId: v.id("_storage") },
+  handler: async (ctx, { recipeId, imageId }) => {
+    const photo = await ctx.storage.get(imageId);
+
+    if (!photo) {
+      return;
+    }
+
+    const thumbnail = await sharp(await photo.arrayBuffer())
+      .autoOrient()
+      .resize({
+        ...THUMBNAIL_SIZE_PX,
+        fit: "outside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: THUMBNAIL_QUALITY })
+      .toBuffer();
+
+    if (thumbnail.length >= photo.size) {
+      return;
+    }
+
+    await ctx.runMutation(internal.system.recipes.saveThumbnail, {
+      recipeId,
+      imageId,
+      thumbnailId: await ctx.storage.store(
+        new Blob([new Uint8Array(thumbnail)], { type: "image/webp" }),
+      ),
+    });
   },
 });
 
