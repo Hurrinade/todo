@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
@@ -15,6 +16,9 @@ import {
   type RecipeContent,
 } from "../shared/recipe";
 import { createTodoTitleContent, getTodoTitleText } from "../shared/todo";
+
+const THUMBNAIL_BATCH_SIZE = 50;
+const THUMBNAIL_INTERVAL_MS = 250;
 
 // Reads and writes for system/recipeImport.ts. The recipe or its todo may be
 // deleted while the page downloads, so the writes ignore missing documents.
@@ -58,7 +62,7 @@ export const completeImport = internalMutation({
  * an agent. Without a name the todo keeps its title.
  */
 export async function saveRecipeCopy(
-  ctx: Pick<MutationCtx, "db" | "storage">,
+  ctx: Pick<MutationCtx, "db" | "scheduler" | "storage">,
   recipe: Doc<"recipes">,
   copy: {
     name?: string;
@@ -68,8 +72,13 @@ export async function saveRecipeCopy(
 ) {
   const now = Date.now();
 
-  if (recipe.imageId && copy.imageId) {
-    await ctx.storage.delete(recipe.imageId);
+  if (copy.imageId) {
+    await deletePhoto(ctx, recipe);
+    await ctx.scheduler.runAfter(
+      0,
+      internal.system.recipeImages.createThumbnail,
+      { recipeId: recipe._id, imageId: copy.imageId },
+    );
   }
 
   await ctx.db.patch(recipe._id, {
@@ -77,7 +86,7 @@ export async function saveRecipeCopy(
     status: "ready",
     errorMessage: undefined,
     pageText: undefined,
-    imageId: copy.imageId ?? recipe.imageId,
+    ...(copy.imageId && { imageId: copy.imageId, thumbnailId: undefined }),
     importedAt: now,
     updatedAt: now,
   });
@@ -138,6 +147,67 @@ export const failImport = internalMutation({
   },
 });
 
+/**
+ * Saves the thumbnail made from a photo. Drops it when the recipe was deleted,
+ * got another photo or already has a thumbnail.
+ */
+export const saveThumbnail = internalMutation({
+  args: {
+    recipeId: v.id("recipes"),
+    imageId: v.id("_storage"),
+    thumbnailId: v.id("_storage"),
+  },
+  handler: async (ctx, { recipeId, imageId, thumbnailId }) => {
+    const recipe = await ctx.db.get(recipeId);
+
+    if (recipe?.imageId !== imageId || recipe.thumbnailId) {
+      await ctx.storage.delete(thumbnailId);
+      return;
+    }
+
+    await ctx.db.patch(recipeId, { thumbnailId });
+  },
+});
+
+/**
+ * Makes thumbnails for recipes saved before thumbnails. Nothing calls it. Run
+ * it once per deployment:
+ * `bunx convex run system/recipes:addMissingThumbnails` (`--prod` for
+ * production). Each photo gets its own job, a few per second, so one bad photo
+ * stops nothing. Running it again only retries recipes without a thumbnail. Let
+ * convertSavedPhotos finish first: it swaps photos, which drops thumbnails
+ * still being made.
+ */
+export const addMissingThumbnails = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("recipes")
+      .paginate({
+        numItems: THUMBNAIL_BATCH_SIZE,
+        cursor: args.cursor ?? null,
+      });
+
+    for (const [index, { _id, imageId, thumbnailId }] of page.entries()) {
+      if (imageId && !thumbnailId) {
+        await ctx.scheduler.runAfter(
+          index * THUMBNAIL_INTERVAL_MS,
+          internal.system.recipeImages.createThumbnail,
+          { recipeId: _id, imageId },
+        );
+      }
+    }
+
+    if (!isDone) {
+      await ctx.scheduler.runAfter(
+        page.length * THUMBNAIL_INTERVAL_MS,
+        internal.system.recipes.addMissingThumbnails,
+        { cursor: continueCursor },
+      );
+    }
+  },
+});
+
 // The next two serve recipeImages.convertSavedPhotos and go away with it.
 
 export const listPhotos = internalQuery({
@@ -157,6 +227,7 @@ export const listPhotos = internalQuery({
 /**
  * Switches a recipe to a converted photo and deletes the old one. When the
  * recipe was deleted or got another photo meanwhile, drops the converted one.
+ * A thumbnail stays, since the picture is the same.
  */
 export const replacePhoto = internalMutation({
   args: {
@@ -188,18 +259,26 @@ export async function deleteRecipeForTodo(
     .unique();
 
   if (recipe) {
-    await deleteRecipe(ctx, recipe._id, recipe.imageId);
+    await deleteRecipe(ctx, recipe);
   }
 }
 
 export async function deleteRecipe(
   ctx: Pick<MutationCtx, "db" | "storage">,
-  recipeId: Id<"recipes">,
-  imageId: Id<"_storage"> | undefined,
+  recipe: Doc<"recipes">,
 ) {
-  await ctx.db.delete(recipeId);
+  await ctx.db.delete(recipe._id);
+  await deletePhoto(ctx, recipe);
+}
 
-  if (imageId) {
-    await ctx.storage.delete(imageId);
+// A photo and its thumbnail always go together.
+async function deletePhoto(
+  ctx: Pick<MutationCtx, "storage">,
+  { imageId, thumbnailId }: Doc<"recipes">,
+) {
+  for (const id of [imageId, thumbnailId]) {
+    if (id) {
+      await ctx.storage.delete(id);
+    }
   }
 }

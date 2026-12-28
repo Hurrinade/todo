@@ -150,6 +150,9 @@ export default defineSchema({
     // which getRecipeView reports as "unexpected".
     errorMessage: v.optional(v.string()),
     imageId: v.optional(v.id("_storage")),
+    // A small copy of the photo for the list cards. Without one, the cards show
+    // the photo itself.
+    thumbnailId: v.optional(v.id("_storage")),
     // The text of a page the import could not read, for an agent to copy the
     // recipe from. Only failed recipes have it.
     pageText: v.optional(v.string()),

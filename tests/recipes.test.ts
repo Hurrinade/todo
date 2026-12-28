@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import sharp from "sharp";
 
 import { internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import {
   createTodoTitleContent,
@@ -122,6 +123,52 @@ test("converting saved photos swaps in a small WebP and keeps unreadable ones", 
   expect(saved.original).toBeNull();
   expect(saved.brokenId).toBe(ids.brokenId);
   expect(saved.broken).not.toBeNull();
+});
+
+test("a thumbnail follows its photo and never outlives it", async () => {
+  const { t, todoId, recipeId } = await setup();
+  const storeFile = (text: string) =>
+    t.run((ctx) => ctx.storage.store(new Blob([text])));
+  const importPhoto = async () => {
+    const imageId = await storeFile("photo");
+    await t.mutation(internal.system.recipes.completeImport, {
+      recipeId,
+      name: "Risotto",
+      imageId,
+      ingredients: ["rice"],
+      steps: ["Stir."],
+    });
+    return imageId;
+  };
+  const saveThumbnail = async (imageId: Id<"_storage">) => {
+    const thumbnailId = await storeFile("thumbnail");
+    await t.mutation(internal.system.recipes.saveThumbnail, {
+      recipeId,
+      imageId,
+      thumbnailId,
+    });
+    return thumbnailId;
+  };
+  const storedFiles = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_storage").collect()).map(({ _id }) => _id),
+    );
+
+  const firstId = await importPhoto();
+  const thumbnailId = await saveThumbnail(firstId);
+  // Two jobs can make a thumbnail of the same photo. The first one stays.
+  await saveThumbnail(firstId);
+  expect(await storedFiles()).toEqual([firstId, thumbnailId]);
+
+  // A retry replaces the photo, and the old photo's thumbnail arrives late.
+  const secondId = await importPhoto();
+  await saveThumbnail(firstId);
+  expect(await storedFiles()).toEqual([secondId]);
+
+  await saveThumbnail(secondId);
+  await t.mutation(internal.mutations.todos.removeForUser, { userId, todoId });
+  await saveThumbnail(secondId);
+  expect(await storedFiles()).toEqual([]);
 });
 
 test("recipe todos cannot be completed or created as plain todos", async () => {

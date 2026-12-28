@@ -102,7 +102,11 @@ changes or goes away. Pasting a link creates a todo right away and schedules
 `convex/system/recipeImport.ts`, which downloads the page, reads the
 schema.org `Recipe` JSON-LD most recipe sites embed, and copies the main image
 into Convex file storage as a WebP of at most 1600 px
-(`convex/system/recipeImages.ts`). The content lives in the `recipes` table, linked to
+(`convex/system/recipeImages.ts`). A second job then makes a 640 px thumbnail
+for the list cards; a recipe without one shows the full photo there. Recipes
+saved before thumbnails get theirs from one manual run of
+`bunx convex run system/recipes:addMissingThumbnails` (add `--prod` for
+production). The content lives in the `recipes` table, linked to
 its todo; the todo title is the recipe name and its note holds family notes.
 Pages without that data, or sites that block server requests, keep the link
 and can be retried. The text of a page without recipe data is kept too, so a

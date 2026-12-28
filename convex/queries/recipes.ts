@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { query, type QueryCtx } from "../_generated/server";
 import { getAppUserId, requireListAccess } from "../shared/auth";
 
 // The recipe lines still open on a list, from todos added with
@@ -105,9 +106,7 @@ export const list = query({
                 totalMinutes: recipe.totalMinutes,
                 servings: recipe.servings,
                 categories: recipe.categories,
-                imageUrl: recipe.imageId
-                  ? await ctx.storage.getUrl(recipe.imageId)
-                  : null,
+                ...(await getCardPhoto(ctx, recipe)),
               }
             : null,
         };
@@ -115,3 +114,17 @@ export const list = query({
     );
   },
 });
+
+// `imageUrl` is the thumbnail when there is one, so app versions that only know
+// that field load it too. `photoUrl` is always the full photo.
+async function getCardPhoto(
+  ctx: Pick<QueryCtx, "storage">,
+  { imageId, thumbnailId }: Doc<"recipes">,
+) {
+  const photoUrl = imageId ? await ctx.storage.getUrl(imageId) : null;
+  const thumbnailUrl = thumbnailId
+    ? await ctx.storage.getUrl(thumbnailId)
+    : null;
+
+  return { imageUrl: thumbnailUrl ?? photoUrl, photoUrl };
+}
