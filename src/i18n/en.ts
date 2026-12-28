@@ -25,6 +25,8 @@ export const en = {
     processing: "Processing...",
     done: "Done",
     retry: "Retry",
+    loadFailed: "Couldn't load this. There may be a new version.",
+    reloadWithoutDrafts: "Reload without unsaved text",
     loadingPage: "Loading page",
     offline: "You are offline.",
     offlineBanner:
