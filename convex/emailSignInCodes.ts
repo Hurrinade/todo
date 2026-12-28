@@ -1,7 +1,12 @@
 import { v, type Infer } from "convex/values";
 
 import { api, components, internal } from "./_generated/api";
-import { env, internalMutation, mutation } from "./_generated/server";
+import {
+  env,
+  internalAction,
+  internalMutation,
+  mutation,
+} from "./_generated/server";
 import {
   EMAIL_CODE_ATTEMPTS,
   EMAIL_CODE_LENGTH,
@@ -154,13 +159,48 @@ export const deliverCode = internalMutation({
     await ctx.db.patch("emailSignInCodes", pending._id, {
       state: { ...pending.state, nativeCode },
     });
-    return ctx.runMutation(components.resend.lib.sendEmail, {
+    const emailId = await ctx.runMutation(components.resend.lib.sendEmail, {
       options,
       from,
       to,
       subject: "Your RiTodo sign-in code",
       text: `Your RiTodo sign-in code is ${pending.state.code}.\n\nIt expires in 5 minutes. If you did not request this code, ignore this email.`,
     });
+    await ctx.scheduler.runAfter(0, internal.emailSignInCodes.sendNow, {
+      emailId,
+    });
+    return emailId;
+  },
+});
+
+// The Resend component holds every email for a second to batch it, but someone
+// is waiting for this one. Send it now and mark it sent, so the component skips
+// it. If this fails or never finishes, the component still sends it, so at
+// worst the same code arrives twice.
+export const sendNow = internalAction({
+  args: { emailId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { emailId }) => {
+    const email = await ctx.runQuery(components.resend.lib.get, { emailId });
+    if (email?.status !== "waiting") return null;
+    const { from, to, subject, text } = email;
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ from, to, subject, text }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Resend answered ${response.status}.`);
+    const { id } = (await response.json()) as { id: string };
+    await ctx.runMutation(components.resend.lib.updateManualEmail, {
+      emailId,
+      status: "sent",
+      resendId: id,
+    });
+    return null;
   },
 });
 
