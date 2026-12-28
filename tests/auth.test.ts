@@ -1,5 +1,13 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { componentsGeneric, type FunctionReference } from "convex/server";
+import {
+  componentsGeneric,
+  defineSchema,
+  defineTable,
+  mutationGeneric,
+  queryGeneric,
+  type FunctionReference,
+} from "convex/server";
+import { v } from "convex/values";
 import { convexTest } from "convex-test";
 import { dirname, join } from "node:path";
 import { Webhook } from "svix";
@@ -36,13 +44,66 @@ const authDir = dirname(
 );
 const authSource = join(authDir, "src");
 
+// Stands in for Resend, so no test can send a real email. Never restored: a
+// send scheduled by the last test may still be running after it.
+const resend = mock((..._request: Parameters<typeof fetch>) =>
+  Promise.resolve(Response.json({ id: "resend-id" })),
+);
+globalThis.fetch = Object.assign(resend, { preconnect: fetch.preconnect });
+
+// The queue fixture plus the parts of the Resend component sendNow uses.
+const resendQueueSchema = defineSchema({
+  emails: defineTable({
+    ...resendFixtureSchema.tables.emails.validator.fields,
+    status: v.optional(v.string()),
+    resendId: v.optional(v.string()),
+  }),
+});
+const resendQueue = {
+  get: queryGeneric({
+    args: { emailId: v.id("emails") },
+    handler: async (ctx, { emailId }) => {
+      const email = await ctx.db.get(emailId);
+      return email && { ...email, status: email.status ?? "waiting" };
+    },
+  }),
+  updateManualEmail: mutationGeneric({
+    args: {
+      emailId: v.id("emails"),
+      status: v.string(),
+      resendId: v.string(),
+    },
+    handler: (ctx, { emailId, ...sent }) => ctx.db.patch(emailId, sent),
+  }),
+  stillQueued: queryGeneric({
+    args: {},
+    handler: async (ctx) =>
+      (await ctx.db.query("emails").collect())
+        .filter((email) => email.status !== "sent")
+        .map((email) => email.text),
+  }),
+};
+const stillQueued = componentsGeneric().resend.lib
+  .stillQueued as FunctionReference<
+  "query",
+  "internal",
+  Record<string, never>,
+  string[]
+>;
+
 async function setup({ linked = true, verified = true } = {}) {
   const t = convexTest(schema, modulesIn("convex"));
   t.registerComponent("betterAuth", betterAuthSchema, {
     ...modulesIn("convex/betterAuth"),
     ...legacyModules,
   });
-  t.registerComponent("resend", resendFixtureSchema, resendModules);
+  t.registerComponent("resend", resendQueueSchema, {
+    ...resendModules,
+    "resend/lib.ts": async () => ({
+      ...(await resendModules["resend/lib.ts"]()),
+      ...resendQueue,
+    }),
+  });
   for (const [mount, source] of [
     ["auth", "component"],
     ["authGoogle", "components/google"],
@@ -355,6 +416,46 @@ describe("native account cutover", () => {
       clock.mockRestore();
     }
     await finishEmail(t);
+  });
+
+  test("a code is sent at once and stays queued for the component if that fails", async () => {
+    const { t } = await setup();
+    const sendNowDone = async () => {
+      await Bun.sleep(1);
+      await t.finishInProgressScheduledFunctions();
+    };
+    const sent = await getEmailCode(t, testEmail);
+    await sendNowDone();
+    const calls = resend.mock.calls.filter(([, request]) =>
+      String(request?.body).includes(sent.code),
+    );
+    expect(calls).toHaveLength(1);
+    const [url, request] = calls[0];
+    expect(url).toBe("https://api.resend.com/emails");
+    expect(new Headers(request?.headers).get("Authorization")).toBe(
+      `Bearer ${process.env.RESEND_API_KEY}`,
+    );
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      to: [testEmail],
+    });
+    expect(await t.query(stillQueued, {})).toEqual([]);
+
+    const errorLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      resend.mockResolvedValueOnce(
+        Response.json({ id: "not-sent" }, { status: 429 }),
+      );
+      const queued = await getEmailCode(t, testEmail);
+      await sendNowDone();
+      expect(await t.query(stillQueued, {})).toEqual([
+        expect.stringContaining(queued.code),
+      ]);
+      expect(
+        await t.mutation(api.emailSignInCodes.verify, queued),
+      ).toMatchObject({ status: "complete" });
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   test("incorrect code attempts are bounded and the raw sender cannot bypass the adapter", async () => {
