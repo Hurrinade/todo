@@ -6,6 +6,25 @@ import { VitePWA } from "vite-plugin-pwa";
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        // Packages change less often than app code. In their own files, they
+        // stay in the cache of installed clients through most deploys.
+        codeSplitting: {
+          groups: [
+            // Only what the first screen loads anyway.
+            { name: "libs", test: /node_modules/, tags: ["$initial"] },
+            // The todo editor. Its name keeps it out of the precache below.
+            {
+              name: "TodoDetail-libs",
+              test: /node_modules[\\/](@tiptap|prosemirror-)/,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5174,
     strictPort: true,
