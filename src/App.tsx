@@ -1,10 +1,18 @@
 import { AuthLoading, useConvexAuth } from "convex/react";
-import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router";
+import { lazy, Suspense, useDeferredValue } from "react";
+import {
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  type Location,
+} from "react-router";
 
 import OfflineBanner from "@/components/common/OfflineBanner";
 import { Toaster } from "@/components/ui/sonner";
 import { Spinner } from "@/components/ui/spinner";
+import { envConfig } from "@/config/env";
 import { useT } from "@/hooks";
 import Root from "@/pages/Root";
 
@@ -17,11 +25,31 @@ const ShareRecipe = lazy(
 );
 const Invite = lazy(() => import("@/pages/unauthenticated/invite/Invite"));
 
+// Where Convex Auth keeps the refresh token. If a new version of the library
+// moves it, Home just waits for the session before it mounts.
+const SESSION_KEY = `__convexAuthRefreshToken_${envConfig.convexUrl.replace(/[^a-zA-Z0-9]/g, "")}`;
+
+/**
+ * Whether Home can mount before the server confirms the stored session. A
+ * sign-in callback has to stay in the URL until the auth client reads it.
+ */
+function canMountHomeEarly({ search, hash }: Location) {
+  return !search && !hash && localStorage.getItem(SESSION_KEY) != null;
+}
+
 function ProtectedRoutes() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const location = useLocation();
+  // Deferred, so waiting for the code of Home does not show a loading page.
+  const mountEarly = useDeferredValue(
+    location.pathname.startsWith("/home") && canMountHomeEarly(location),
+    false,
+  );
 
+  // Home draws nothing until the session is confirmed, but mounting it now
+  // loads its code and sends its queries together with the session.
   if (isLoading) {
-    return null;
+    return mountEarly ? <Outlet /> : null;
   }
 
   if (!isAuthenticated) {
@@ -31,6 +59,17 @@ function ProtectedRoutes() {
   return <Outlet />;
 }
 
+function StartPage() {
+  const { isLoading } = useConvexAuth();
+  const location = useLocation();
+
+  if (isLoading && canMountHomeEarly(location)) {
+    return <Navigate to="/home" replace />;
+  }
+
+  return <Root />;
+}
+
 function App() {
   return (
     <div className="flex h-svh flex-col overflow-hidden pt-[env(safe-area-inset-top)] supports-[height:100dvh]:h-dvh">
@@ -38,7 +77,7 @@ function App() {
       <main className="min-w-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <Suspense fallback={<RouteLoading />}>
           <Routes>
-            <Route path="/" element={<Root />} />
+            <Route path="/" element={<StartPage />} />
             <Route path="/invite/:token" element={<Invite />} />
 
             <Route element={<ProtectedRoutes />}>
