@@ -7,8 +7,30 @@ import type { ReactNode } from "react";
 import { api } from "@convex/_generated/api";
 import { envConfig } from "@/config/env";
 import { rememberLastUsedEmail } from "@/lib/last-used-email";
+import { keepSessionFresh } from "@/lib/stored-session";
 
-const convex = new ConvexReactClient(envConfig.convexUrl);
+/** Convex Auth passes its token fetcher to `setAuth`, so it is wrapped here. */
+class SessionClient extends ConvexReactClient {
+  private session = new AbortController();
+
+  override setAuth(
+    ...[fetchToken, ...callbacks]: Parameters<ConvexReactClient["setAuth"]>
+  ) {
+    this.session.abort();
+    this.session = new AbortController();
+    super.setAuth(
+      keepSessionFresh(fetchToken, this.session.signal),
+      ...callbacks,
+    );
+  }
+
+  override clearAuth() {
+    this.session.abort();
+    super.clearAuth();
+  }
+}
+
+const convex = new SessionClient(envConfig.convexUrl);
 
 // How long a closed todo or recipe stays subscribed, so it reopens instantly
 // and up to date.
