@@ -1,6 +1,5 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeHost, RECIPE_CATEGORIES } from "@convex/shared/recipe";
-import { useQuery } from "convex/react";
 import { ArrowLeft, ChefHat, ChevronRight, Link2, Search } from "lucide-react";
 import { Activity, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
@@ -8,7 +7,7 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDragScroll, useT } from "@/hooks";
+import { useDragScroll, useOfflineQuery, useT } from "@/hooks";
 import type { Messages } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type {
@@ -48,7 +47,7 @@ type RecipeListProps = {
  * component with Activity also drops its subscription.
  */
 export function RecipeList({ listId, isActive }: RecipeListProps) {
-  const recipes = useQuery(api.queries.recipes.list, { listId });
+  const recipes = useOfflineQuery(api.queries.recipes.list, { listId });
   const { openShelfKey, showShelf } = useRecipeShelfNavigation(listId);
   const [visitedShelfKeys, setVisitedShelfKeys] = useState<RecipeShelfKey[]>(
     [],

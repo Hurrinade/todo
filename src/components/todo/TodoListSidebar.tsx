@@ -152,7 +152,7 @@ export function TodoListSidebar({
   };
 
   return (
-    <Sidebar className="border-sidebar-border">
+    <Sidebar className="absolute h-full border-sidebar-border supports-[height:100dvh]:h-full">
       <SidebarHeader className="gap-0 px-3 pt-[env(safe-area-inset-top)] pb-3">
         <div className="flex h-13 items-center justify-between gap-2">
           <h2 className="truncate pl-0.5 text-[15px] font-semibold tracking-tight">

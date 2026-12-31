@@ -7,6 +7,7 @@ import { Webhook } from "svix";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import {
+  createClientTodoId,
   createTodoNoteContent,
   createTodoTitleContent,
 } from "../convex/shared/todo";
@@ -515,6 +516,49 @@ describe("MCP key compatibility", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  // The app resends queued changes when an answer got lost.
+  test("a client ID makes resent todo changes safe and gives nobody else access", async () => {
+    const { t } = await setup();
+    const { actor } = await finishEmail(t, "native@example.test");
+    const { actor: stranger } = await finishEmail(t, "stranger@example.test");
+    const listId = await actor.mutation(api.mutations.todoLists.create, {
+      title: "Groceries",
+      kind: "regular",
+    });
+    const clientId = createClientTodoId();
+    const create = () =>
+      actor.mutation(api.mutations.todos.create, {
+        listId,
+        title: createTodoTitleContent("Milk"),
+        clientId,
+      });
+    const saveNote = (text: string) =>
+      actor.mutation(api.mutations.todos.updateDescription, {
+        todoId: clientId,
+        description: createTodoNoteContent(text),
+        expectedDescription: null,
+      });
+
+    expect(await create()).toBe(await create());
+    await saveNote("Two litres");
+    await saveNote("Two litres");
+    await expect(saveNote("Something else")).rejects.toThrow("noteChanged");
+
+    const complete = { todoId: clientId, completed: true };
+    await expect(
+      stranger.mutation(api.mutations.todos.setCompleted, complete),
+    ).rejects.toThrow("listNotFound");
+    expect(
+      await stranger.query(api.queries.todos.get, { todoId: clientId }),
+    ).toBeNull();
+
+    await actor.mutation(api.mutations.todos.setCompleted, complete);
+    await actor.mutation(api.mutations.todos.setCompleted, complete);
+    expect(await actor.query(api.queries.todoLists.list)).toMatchObject([
+      { openTodoCount: 0, completedTodoCount: 1 },
+    ]);
   });
 
   test("native-only accounts create keys, and keys grant MCP access only", async () => {

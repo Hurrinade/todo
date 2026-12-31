@@ -1,6 +1,3 @@
-import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
-import { useState } from "react";
 import { useOutletContext } from "react-router";
 
 import { RecipeDetailView } from "@/components/recipe/RecipeDetailView";
@@ -9,71 +6,54 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
-import { translateAppError } from "@/i18n";
-import { useNetworkStore } from "@/stores";
+import { queueChange } from "@/lib/todo-sync";
+import { useNetworkStore, useOfflineStore } from "@/stores";
 import type {
   TodoDetailPresentation,
   TodoDetailRouteContext,
   TodoDetailUnavailableProps,
   TodoDetailViewProps,
 } from "@/types";
-import { renameTodoOptimistically } from "@/utils";
+import { getTodoKey } from "@/utils";
 
 export default function TodoDetail() {
   const { detail, noteDrafts, onClose, presentation } =
     useOutletContext<TodoDetailRouteContext>();
   const isOnline = useNetworkStore((state) => state.isOnline);
-  const renameTodo = useMutation(
-    api.mutations.todos.rename,
-  ).withOptimisticUpdate(renameTodoOptimistically);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isRestored = useOfflineStore((state) => state.isRestored);
   const t = useT();
 
-  if (detail === undefined) {
+  if (detail === undefined && (isOnline || !isRestored)) {
     return <TodoDetailLoading presentation={presentation} />;
   }
 
   if (detail == null) {
     return (
       <TodoDetailUnavailable
-        message={t.todos.unavailableDescription}
+        message={
+          detail === undefined
+            ? t.sync.todoNotSaved
+            : t.todos.unavailableDescription
+        }
         onClose={onClose}
         presentation={presentation}
       />
     );
   }
 
+  const todoKey = getTodoKey(detail.todo);
   const viewProps = {
     detail,
-    errorMessage,
     onClose,
-    onRenameTodo: async (title) => {
-      setErrorMessage(null);
-
-      if (!isOnline) {
-        setErrorMessage(t.common.offlineAction);
-        throw new Error(t.common.offlineAction);
-      }
-
-      try {
-        await renameTodo({ todoId: detail.todo._id, title });
-      } catch (error) {
-        setErrorMessage(
-          translateAppError(error, t) ?? t.common.somethingWentWrong,
-        );
-        throw error;
-      }
+    onRenameTodo: (title) => {
+      queueChange({ type: "rename", todoId: todoKey, title });
     },
     noteDrafts,
     presentation,
   } satisfies TodoDetailViewProps;
 
   return detail.recipe ? (
-    <RecipeDetailView
-      key={detail.todo._id}
-      {...viewProps}
-      recipe={detail.recipe}
-    />
+    <RecipeDetailView key={todoKey} {...viewProps} recipe={detail.recipe} />
   ) : (
     <TodoDetailView {...viewProps} />
   );

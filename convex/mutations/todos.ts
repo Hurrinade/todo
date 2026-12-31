@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { requireAppUserId, requireListAccess } from "../shared/auth";
 import { appError, notFoundError, requireId } from "../shared/errors";
-import { getTodoRecord } from "../shared/todoRecord";
+import { findTodo, getTodoRecord, requireTodo } from "../shared/todoRecord";
 import { deleteRecipeForTodo } from "../system/recipes";
 import { processCompletedTodos } from "../system/todoBatches";
 import { updateTodoListStats } from "../shared/todoListStats";
@@ -22,17 +22,33 @@ import {
   MAX_TODOS_PER_BATCH,
   normalizeTodoDescription,
   normalizeTodoTitleContent,
+  requireClientTodoId,
   todoNoteContentValidator,
   todoTitleContentValidator,
 } from "../shared/todo";
 
+// The app queues todo changes on the device and sends them later, so the public
+// mutations here can be repeated and take a client ID as `todoId`.
 export const create = mutation({
   args: {
     listId: v.id("todoLists"),
     title: todoTitleContentValidator,
+    // Repeating a create with the same client ID returns the first todo.
+    // Versions of the app before offline mode omit it.
+    clientId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+
+    if (args.clientId !== undefined) {
+      const existing = await findTodo(ctx, requireClientTodoId(args.clientId));
+
+      if (existing) {
+        await requireListAccess(ctx, existing.listId, userId);
+        return existing._id;
+      }
+    }
+
     const [todoId] = await createTodosForUser(ctx, userId, [args]);
 
     return todoId;
@@ -136,6 +152,22 @@ export const createManyForUser = internalMutation({
   },
 });
 
+export const setCompleted = mutation({
+  args: {
+    todoId: v.string(),
+    completed: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await requireAppUserId(ctx);
+    const todo = await requireTodo(ctx, args.todoId);
+
+    await setTodoCompletedForUser(ctx, userId, todo, args.completed);
+    return null;
+  },
+});
+
+// Only for apps opened before setCompleted existed. Remove once those are gone.
 export const toggle = mutation({
   args: {
     todoId: v.id("todos"),
@@ -173,20 +205,16 @@ export const setCompletedForUser = internalMutation({
 
 export const rename = mutation({
   args: {
-    todoId: v.id("todos"),
+    todoId: v.string(),
     title: todoTitleContentValidator,
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    const todo = await ctx.db.get(args.todoId);
-
-    if (!todo) {
-      throw notFoundError("todos");
-    }
+    const todo = await requireTodo(ctx, args.todoId);
 
     await requireListAccess(ctx, todo.listId, userId);
 
-    await ctx.db.patch(args.todoId, {
+    await ctx.db.patch(todo._id, {
       title: normalizeTodoTitleContent(args.title),
       updatedAt: Date.now(),
     });
@@ -195,7 +223,7 @@ export const rename = mutation({
 
 export const updateDescription = mutation({
   args: {
-    todoId: v.id("todos"),
+    todoId: v.string(),
     description: v.optional(todoNoteContentValidator),
     // Older clients omit the precondition. Null means the note was empty.
     expectedDescription: v.optional(
@@ -205,13 +233,16 @@ export const updateDescription = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    const todo = await ctx.db.get(args.todoId);
-
-    if (!todo) {
-      throw notFoundError("todos");
-    }
+    const todo = await requireTodo(ctx, args.todoId);
 
     await requireListAccess(ctx, todo.listId, userId);
+
+    // A repeated save whose first answer got lost is not a conflict.
+    if (
+      compareValues(todo.description ?? null, args.description ?? null) === 0
+    ) {
+      return null;
+    }
 
     if (
       args.expectedDescription !== undefined &&
@@ -220,7 +251,7 @@ export const updateDescription = mutation({
       throw appError("conflict", "This note has changed.", "noteChanged");
     }
 
-    await ctx.db.patch(args.todoId, {
+    await ctx.db.patch(todo._id, {
       description: normalizeTodoDescription(args.description),
       updatedAt: Date.now(),
     });
@@ -274,12 +305,13 @@ export const updateForUser = internalMutation({
 
 export const remove = mutation({
   args: {
-    todoId: v.id("todos"),
+    todoId: v.string(),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const todo = await requireTodo(ctx, args.todoId);
 
-    await removeTodoForUser(ctx, userId, args.todoId);
+    await removeTodoForUser(ctx, userId, todo._id);
   },
 });
 
@@ -294,20 +326,16 @@ export const removeForUser = internalMutation({
 
 export const reposition = mutation({
   args: {
-    todoId: v.id("todos"),
-    anchorTodoId: v.id("todos"),
+    todoId: v.string(),
+    anchorTodoId: v.string(),
     placement: v.union(v.literal("before"), v.literal("after")),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
     const [todo, anchorTodo] = await Promise.all([
-      ctx.db.get(args.todoId),
-      ctx.db.get(args.anchorTodoId),
+      requireTodo(ctx, args.todoId),
+      requireTodo(ctx, args.anchorTodoId),
     ]);
-
-    if (!todo || !anchorTodo) {
-      throw notFoundError("todos");
-    }
 
     await requireListAccess(ctx, todo.listId, userId);
 
@@ -348,17 +376,18 @@ export const reposition = mutation({
 
 export const move = mutation({
   args: {
-    todoId: v.id("todos"),
+    todoId: v.string(),
     targetSectionId: v.id("todoSections"),
     targetIndex: v.number(),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const todo = await requireTodo(ctx, args.todoId);
 
     await moveTodoForUser(
       ctx,
       userId,
-      args.todoId,
+      todo._id,
       args.targetSectionId,
       args.targetIndex,
     );
@@ -423,6 +452,7 @@ type CreateTodoInput = {
   title: Doc<"todos">["title"];
   description?: Doc<"todos">["description"];
   fromRecipe?: Doc<"todos">["fromRecipe"];
+  clientId?: string;
 };
 
 // Creates todos in one transaction, updating each list's stats once.
@@ -495,6 +525,7 @@ async function insertTodoForUser(
     title: normalizeTodoTitleContent(args.title),
     description: normalizeTodoDescription(args.description),
     fromRecipe: args.fromRecipe,
+    clientId: args.clientId,
     isCompleted: false,
     order: await getFirstOrder(ctx, {
       listId: args.listId,

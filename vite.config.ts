@@ -20,15 +20,16 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
+        // Text keeps its font offline. The other subsets load when needed.
+        globPatterns: ["**/*.{js,css,html}", "**/geist-latin-*.woff2"],
         globIgnores: [
-          "**/TodoDetail-*.js",
           "**/TodoListEmojiPickerContent-*.js",
           "**/todo-list-emoji-data-*.js",
         ],
         runtimeCaching: [
           {
             urlPattern:
-              /\/assets\/(?:TodoDetail|TodoListEmojiPickerContent|todo-list-emoji-data)-[^/]+\.js$/,
+              /\/assets\/(?:TodoListEmojiPickerContent|todo-list-emoji-data)-[^/]+\.js$/,
             handler: "CacheFirst",
             options: {
               cacheName: "ritodo-optional-features",

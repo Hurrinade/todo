@@ -16,14 +16,15 @@ import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoSection } from "@/types";
+import { getTodoKey } from "@/utils";
 
 type SortableTodoSectionProps = {
   section: TodoSection;
   index: number;
   /** Open and checked todos in section order. */
   todos: TodoListItem[];
-  onToggleTodo: (todoId: TodoListItem["_id"]) => void;
-  onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
+  onToggleTodo: (todo: TodoListItem) => void;
+  onDeleteTodo: (todo: TodoListItem) => void;
   onRenameSection: (
     sectionId: TodoSection["_id"],
     title: string,
@@ -139,7 +140,7 @@ export function SortableTodoSection({
               <div role="list" className="flex flex-col gap-1">
                 {todos.map((todo, todoIndex) => (
                   <SortableTodoTaskItem
-                    key={todo._id}
+                    key={getTodoKey(todo)}
                     index={todoIndex}
                     group={section._id}
                     isReorderEnabled

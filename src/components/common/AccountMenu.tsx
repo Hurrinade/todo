@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useQuery } from "convex/react";
 import { Languages, LogOut, Settings } from "lucide-react";
 import BackgroundColorPicker from "@/components/common/BackgroundColorPicker";
 import ThemeToggle from "@/components/common/ThemeToggle";
@@ -12,19 +11,21 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { useT } from "@/hooks";
+import { useModal, useOfflineQuery, useT } from "@/hooks";
 import { LANGUAGES } from "@/i18n";
 import { api } from "@convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { useLanguageStore } from "@/stores";
+import { useLanguageStore, useOfflineStore } from "@/stores";
+import { clearOfflineData } from "@/stores/offline/offline-store";
 
 // Same padding and icon size on every row so icons and labels line up.
 const menuItemClassName =
   "h-11 w-full justify-start gap-2.5 px-2.5 pointer-fine:h-9 [&_svg]:size-4";
 
 export default function AccountMenu() {
-  const user = useQuery(api.nativeAccount.me, {});
+  const user = useOfflineQuery(api.nativeAccount.me, {});
   const { signOut } = useAuthActions();
+  const { openModal } = useModal();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -32,11 +33,31 @@ export default function AccountMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const t = useT();
 
-  async function handleSignOut() {
+  // Signing out deletes the copy on this device, so ask before that loses work.
+  function handleSignOut() {
+    const waiting = useOfflineStore.getState().changes.length;
+
+    if (waiting === 0) {
+      void endSession();
+      return;
+    }
+
+    setMenuOpen(false);
+    openModal("confirm", {
+      title: t.sync.signOutTitle,
+      message: t.sync.signOutMessage(waiting),
+      confirmText: t.account.signOut,
+      allowOffline: true,
+      onConfirm: endSession,
+    });
+  }
+
+  async function endSession() {
     setPending(true);
     setError(null);
     try {
       await signOut();
+      clearOfflineData();
       setMenuOpen(false);
       setSettingsOpen(false);
     } catch {
@@ -107,7 +128,7 @@ export default function AccountMenu() {
             variant="ghost"
             className={menuItemClassName}
             disabled={pending}
-            onClick={() => void handleSignOut()}
+            onClick={handleSignOut}
           >
             <LogOut />
             {pending ? t.account.signingOut : t.account.signOut}

@@ -1,10 +1,9 @@
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
-import { useNetworkStore } from "@/stores";
 import type { TodoDetailTitleProps, TodoTitleContent } from "@/types";
 import { getTodoTitleText } from "@/utils";
 
@@ -13,9 +12,7 @@ export function TodoDetailTitle({
   onRenameTodo,
   className,
 }: TodoDetailTitleProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const [isEditing, setIsEditing] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const isDirtyRef = useRef(false);
   const t = useT();
   const shouldSkipBlurSaveRef = useRef(false);
@@ -116,7 +113,7 @@ export function TodoDetailTitle({
     onUpdate: () => {
       isDirtyRef.current = true;
     },
-    onBlur: async ({ editor: currentEditor }) => {
+    onBlur: ({ editor: currentEditor }) => {
       if (shouldSkipBlurSaveRef.current) {
         shouldSkipBlurSaveRef.current = false;
         closeEditor(currentEditor);
@@ -148,39 +145,17 @@ export function TodoDetailTitle({
         return;
       }
 
-      setIsSaving(true);
-
-      try {
-        await onRenameTodo(nextTitle);
-        lastSavedTitleRef.current = {
-          title: nextTitle,
-          serializedTitle: serializedNextTitle,
-        };
-      } catch {
-        if (!currentEditor.isDestroyed) {
-          currentEditor.commands.setContent(previousTitle.title, {
-            emitUpdate: false,
-          });
-        }
-      } finally {
-        if (!currentEditor.isDestroyed) {
-          closeEditor(currentEditor);
-        }
-
-        setIsSaving(false);
-      }
+      lastSavedTitleRef.current = {
+        title: nextTitle,
+        serializedTitle: serializedNextTitle,
+      };
+      closeEditor(currentEditor);
+      onRenameTodo(nextTitle);
     },
   });
 
-  useEffect(() => {
-    if (!isOnline && editor?.isEditable) {
-      editor.commands.blur();
-      editor.setEditable(false);
-    }
-  }, [editor, isOnline]);
-
   const startEditing = () => {
-    if (!isOnline || !editor || isEditing || isSaving) {
+    if (!editor || isEditing) {
       return;
     }
 
@@ -213,8 +188,6 @@ export function TodoDetailTitle({
       role={isEditing ? undefined : "button"}
       tabIndex={isEditing ? -1 : 0}
       aria-label={isEditing ? undefined : t.todos.editTitle}
-      aria-disabled={!isOnline}
-      aria-busy={isSaving}
       data-editing={isEditing}
       onClick={(event) => {
         if (event.target instanceof HTMLElement && event.target.closest("a")) {
@@ -225,8 +198,7 @@ export function TodoDetailTitle({
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        "min-h-12 w-full rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/40 data-[editing=true]:focus-within:bg-card/40 data-[editing=true]:focus-within:px-4 data-[editing=true]:focus-within:py-3 data-[editing=true]:focus-within:ring-2 data-[editing=true]:focus-within:ring-ring/30 dark:data-[editing=true]:focus-within:bg-card/30",
-        isOnline ? "cursor-text" : "cursor-default",
+        "min-h-12 w-full cursor-text rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/40 data-[editing=true]:focus-within:bg-card/40 data-[editing=true]:focus-within:px-4 data-[editing=true]:focus-within:py-3 data-[editing=true]:focus-within:ring-2 data-[editing=true]:focus-within:ring-ring/30 dark:data-[editing=true]:focus-within:bg-card/30",
         todo.isCompleted
           ? "text-muted-foreground line-through"
           : "text-foreground",

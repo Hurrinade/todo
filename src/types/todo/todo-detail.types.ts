@@ -12,12 +12,10 @@ import type {
 
 export type TodoDetailPresentation = "page" | "panel";
 
+/** A note being typed. Leaving the editor moves it to the queue. */
 export type NoteDraft = {
   base: TodoNoteContent | undefined;
   value: TodoNoteContent | undefined;
-  saving?: boolean;
-  saveAgain?: boolean;
-  error?: string;
 };
 
 export type NoteDrafts = Record<string, NoteDraft | undefined>;
@@ -31,16 +29,15 @@ export type TodoDetailRouteContext = {
 
 export type TodoDetailTitleProps = {
   todo: TodoItem;
-  onRenameTodo: (title: TodoTitleContent) => Promise<void>;
+  onRenameTodo: (title: TodoTitleContent) => void;
   /** Overrides the title color and size, e.g. white on a recipe photo. */
   className?: string;
 };
 
 export type TodoDetailViewProps = {
   detail: TodoDetail;
-  errorMessage: string | null;
   onClose: () => void;
-  onRenameTodo: (title: TodoTitleContent) => Promise<void>;
+  onRenameTodo: (title: TodoTitleContent) => void;
   noteDrafts: StoreApi<NoteDrafts>;
   presentation: TodoDetailPresentation;
 };

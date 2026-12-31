@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { useNetworkStore, useShoppingListStore } from "@/stores";
 import type { RecipeDetailViewProps, TodoRecipe } from "@/types";
 import {
+  getTodoKey,
   getServingCount,
   getTodoTitleText,
   scaleIngredientQuantity,
@@ -54,7 +55,6 @@ import {
 export function RecipeDetailView({
   detail,
   recipe,
-  errorMessage,
   onClose,
   onRenameTodo,
   noteDrafts,
@@ -92,7 +92,7 @@ export function RecipeDetailView({
     : undefined;
   const title = (
     <TodoDetailTitle
-      key={`${todo._id}-${JSON.stringify(todo.title)}`}
+      key={`${getTodoKey(todo)}-${JSON.stringify(todo.title)}`}
       todo={todo}
       onRenameTodo={onRenameTodo}
       className={cn(
@@ -169,12 +169,6 @@ export function RecipeDetailView({
           </div>
         )}
 
-        {errorMessage ? (
-          <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {errorMessage}
-          </p>
-        ) : null}
-
         {isEditing ? (
           <RecipeEditor
             todoId={todo._id}
@@ -217,7 +211,11 @@ export function RecipeDetailView({
           <label htmlFor="todo-description" className={RECIPE_SECTION_HEADING}>
             {t.recipe.notes}
           </label>
-          <TodoNoteEditor key={todo._id} todo={todo} noteDrafts={noteDrafts} />
+          <TodoNoteEditor
+            key={getTodoKey(todo)}
+            todo={todo}
+            noteDrafts={noteDrafts}
+          />
         </section>
 
         {recipe.importedAt && recipe.sourceUrl ? (

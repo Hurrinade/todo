@@ -4,8 +4,6 @@ import {
   TodoTaskItem,
   type TodoTaskItemProps,
 } from "@/components/todo/TodoTaskItem";
-import { useNetworkStore } from "@/stores";
-import { isOptimisticTodo } from "@/utils";
 
 type SortableTodoTaskItemProps = TodoTaskItemProps & {
   index: number;
@@ -28,8 +26,6 @@ export function SortableTodoTaskItem({
   onToggleTodo,
   onDeleteTodo,
 }: SortableTodoTaskItemProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
-  const canReorder = isOnline && isReorderEnabled && !isOptimisticTodo(todo);
   const { ref, handleRef } = useSortable({
     id: todo._id,
     index,
@@ -42,14 +38,14 @@ export function SortableTodoTaskItem({
       todoId: todo._id,
       sectionId: todo.sectionId,
     },
-    disabled: !canReorder,
+    disabled: !isReorderEnabled,
   });
 
   return (
     <div
       ref={ref}
       role="listitem"
-      tabIndex={canReorder ? 0 : undefined}
+      tabIndex={isReorderEnabled ? 0 : undefined}
       className="relative z-50 rounded-lg"
     >
       <TodoTaskItem

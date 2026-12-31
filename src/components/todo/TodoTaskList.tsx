@@ -12,8 +12,9 @@ import { TodoPaginationErrorBoundary } from "@/components/todo/TodoPaginationErr
 import { TodoTaskItem } from "@/components/todo/TodoTaskItem";
 import { useCompletedTodos, useT } from "@/hooks";
 import { cn } from "@/lib/utils";
+import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoTaskListProps, TodoVirtualRow } from "@/types";
-import { todoDragSensors } from "@/utils";
+import { getTodoKey, todoDragSensors } from "@/utils";
 
 const LOAD_MORE_THRESHOLD = 8;
 
@@ -67,19 +68,20 @@ function TodoVirtualTaskRows({
     listId,
     shouldLoadCompleted,
   );
-  // Local order while a drag is in progress; server order the rest of the time.
-  // The reposition optimistic update takes over as soon as the drag ends.
+  // Local order while a drag is in progress. The queued reposition takes over
+  // as soon as the drag ends.
   const [dragOrder, setDragOrder] = useState<TodoListItem[] | null>(null);
+  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [draggedTodo, setDraggedTodo] = useState<TodoListItem | null>(null);
   const orderedOpenTodos = dragOrder ?? openTodos;
-  // The optimistic write removes a row immediately. Each checkmark finishes
+  // The queued change removes a row immediately. Each checkmark finishes
   // independently, even when several tasks are checked in quick succession.
   const [finishing, setFinishing] = useState<FinishingRow[]>([]);
 
   const rows = useMemo<TodoVirtualRow[]>(() => {
     const nextRows: TodoVirtualRow[] = orderedOpenTodos.map((todo) => ({
-      key: `open-${todo._id}`,
+      key: `open-${getTodoKey(todo)}`,
       type: "open",
       todo,
     }));
@@ -93,7 +95,7 @@ function TodoVirtualTaskRows({
     if (shouldLoadCompleted) {
       nextRows.push(
         ...results.map((todo) => ({
-          key: `completed-${todo._id}`,
+          key: `completed-${getTodoKey(todo)}`,
           type: "completed" as const,
           todo,
         })),
@@ -157,7 +159,7 @@ function TodoVirtualTaskRows({
         snapshot,
       ]);
     }
-    onToggleTodo(todo._id);
+    onToggleTodo(todo);
   }
 
   return (
@@ -229,13 +231,7 @@ function TodoVirtualTaskRows({
           return;
         }
 
-        // A failed reposition rolls back its optimistic update and shows the
-        // error through the workspace, so nothing is left to restore here.
-        void onRepositionTodo(
-          movedTodo._id,
-          anchorTodo._id,
-          index > 0 ? "after" : "before",
-        ).catch(() => undefined);
+        onRepositionTodo(movedTodo, anchorTodo, index > 0 ? "after" : "before");
       }}
     >
       <div
@@ -331,7 +327,9 @@ function TodoVirtualTaskRows({
                 />
               ) : (
                 <div className="flex min-h-16 items-center justify-center px-4 text-sm text-muted-foreground">
-                  {t.todos.loadingCompleted}
+                  {isOnline
+                    ? t.todos.loadingCompleted
+                    : t.sync.completedOffline}
                 </div>
               )}
             </div>

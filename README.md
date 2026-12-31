@@ -55,10 +55,34 @@ bun run build
   favicon, Apple touch icon, and install icons. Regenerate the raster assets
   from `public/ritodo-icon.svg` with
   `bun run generate:pwa-assets`.
-- This baseline is intentionally minimal: there is no custom install prompt,
-  update prompt, or offline-specific UI yet.
+- There is no custom install or update prompt.
 - Production deployments should serve the app over HTTPS and serve
   `manifest.webmanifest` with the correct MIME type.
+
+## Offline mode
+
+Todos can be read, added, edited, checked, moved and deleted without a
+connection, also when the app starts offline. Lists, sections, invites, bulk
+actions, recipe changes and account settings still need one.
+
+- `useOfflineQuery` replaces Convex's `useQuery` where data should work offline.
+  It keeps the last result in IndexedDB (`src/stores/offline/offline-store.ts`)
+  and returns it until the server answers. `TodoOfflineCopy` does this for the
+  todos and notes of every list. Completed todos of regular lists and recipes
+  that were never opened are not saved. Raise the number in `RESULTS_DATABASE`
+  when a saved query changes shape.
+- Every todo change goes through one queue in local storage, online too
+  (`src/lib/todo-sync.ts`). It is sent in order, by one tab at a time.
+  `src/utils/todo/todo-changes.ts` applies waiting changes to the saved results.
+- A new todo gets a client ID on the device. Todo mutations accept it as
+  `todoId`, and repeating a create returns the first todo, so changes can be sent
+  again when an answer got lost.
+- The last title to sync wins. A note that changed elsewhere asks which text to
+  keep. New todos the server refuses stay visible until they are retried or
+  discarded.
+- Changes sync while the app is open. Closed apps do not sync in the background.
+- The copy belongs to one profile. Signing out deletes it, after a warning if
+  changes are still waiting.
 
 ## Quality Commands
 

@@ -23,13 +23,13 @@ type TodoSectionedTaskListProps = {
     title: string,
   ) => Promise<void>;
   onReorderSections: (sectionIds: TodoSection["_id"][]) => Promise<void>;
-  onToggleTodo: (todoId: TodoListItem["_id"]) => void;
+  onToggleTodo: (todo: TodoListItem) => void;
   onMoveTodo: (
-    todoId: TodoListItem["_id"],
+    todo: TodoListItem,
     targetSectionId: TodoSection["_id"],
     targetIndex: number,
-  ) => Promise<void>;
-  onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
+  ) => void;
+  onDeleteTodo: (todo: TodoListItem) => void;
 };
 
 type TodoDragData = {
@@ -145,10 +145,6 @@ export function TodoSectionedTaskList({
       <DragDropProvider
         sensors={todoDragSensors}
         onDragStart={(event) => {
-          if (!isOnline) {
-            return;
-          }
-
           isDraggingRef.current = true;
 
           const sourceData = getSortableData(event.operation.source);
@@ -187,7 +183,7 @@ export function TodoSectionedTaskList({
           // the DOM nodes makes the two orders fight and rows jump.
           event.preventDefault();
 
-          if (!isOnline || !target) {
+          if (!target) {
             return;
           }
 
@@ -226,7 +222,7 @@ export function TodoSectionedTaskList({
           isDraggingRef.current = false;
           const sourceData = getSortableData(event.operation.source);
 
-          if (event.canceled || !isOnline) {
+          if (event.canceled) {
             todoDragRef.current = null;
             setOrderedSections(sections);
             setSectionTodoMap(buildSectionTodoMap(sections, todos));
@@ -292,14 +288,13 @@ export function TodoSectionedTaskList({
             return;
           }
 
-          const activeTodoId = todoDragRef.current.todoId;
           todoDragRef.current = null;
 
-          void onMoveTodo(activeTodoId, finalSectionId, finalBucketIndex).catch(
-            () => {
-              setSectionTodoMap(buildSectionTodoMap(sections, todos));
-            },
-          );
+          const movedTodo = sectionTodoMap[finalSectionId]?.[finalBucketIndex];
+
+          if (movedTodo) {
+            onMoveTodo(movedTodo, finalSectionId, finalBucketIndex);
+          }
         }}
       >
         <Accordion

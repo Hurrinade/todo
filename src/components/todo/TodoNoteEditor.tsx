@@ -1,90 +1,78 @@
-import { api } from "@convex/_generated/api";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useMutation } from "convex/react";
 import { compareValues } from "convex/values";
 import { useEffect } from "react";
 import { useStore } from "zustand";
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
-import { translateAppError } from "@/i18n";
+import {
+  discardChange,
+  findNoteChange,
+  overwriteNote,
+  queueNote,
+  retryChange,
+} from "@/lib/todo-sync";
 import type { TodoNoteContent, TodoNoteEditorProps } from "@/types";
-import { useNetworkStore } from "@/stores";
+import { useOfflineStore } from "@/stores";
+import { getTodoKey } from "@/utils";
 
 const EMPTY_TODO_NOTE: TodoNoteContent = {
   type: "doc",
   content: [{ type: "paragraph" }],
 };
 
-export function TodoNoteEditor({
-  todo: { _id: todoId, description },
-  noteDrafts,
-}: TodoNoteEditorProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
-  const updateDescription = useMutation(api.mutations.todos.updateDescription);
+export function TodoNoteEditor({ todo, noteDrafts }: TodoNoteEditorProps) {
+  const { description } = todo;
+  const todoId = getTodoKey(todo);
   const draft = useStore(noteDrafts, (state) => state[todoId]);
-  const t = useT();
-  const conflict = Boolean(
-    draft && !draft.saving && compareValues(draft.base, description) !== 0,
+  const queued = useOfflineStore((state) =>
+    findNoteChange(state.changes, todoId),
   );
+  const t = useT();
+  // Someone else changed the note while this one was typed or waited to sync.
+  const conflict =
+    queued?.error === "noteChanged" ||
+    (draft !== undefined && compareValues(draft.base, description) !== 0);
+  const error =
+    queued?.error === "unexpected"
+      ? t.common.somethingWentWrongRetry
+      : queued?.error && t.errors[queued.error];
 
-  // Serialize blur saves. A response only acknowledges the exact text sent,
-  // even when the editor has since been closed or edited again.
-  async function save(overwrite = false) {
+  const clearDraft = () => {
+    noteDrafts.setState({ [todoId]: undefined });
+  };
+
+  const save = () => {
     const current = noteDrafts.getState()[todoId];
-    if (!current) {
-      return;
-    }
-    if (current.saving) {
-      noteDrafts.setState({ [todoId]: { ...current, saveAgain: true } });
-      return;
-    }
-    if (!isOnline) {
-      noteDrafts.setState({
-        [todoId]: { ...current, error: t.common.offlineAction },
-      });
-      return;
-    }
 
-    const base = overwrite ? description : current.base;
-    const value = current.value;
-    noteDrafts.setState({ [todoId]: { base, value, saving: true } });
-    try {
-      await updateDescription({
-        todoId,
-        description: value,
-        expectedDescription: base ?? null,
-      });
-    } catch (error) {
-      const latest = noteDrafts.getState()[todoId];
-      if (latest) {
-        noteDrafts.setState({
-          [todoId]: {
-            base,
-            value: latest.value,
-            error:
-              translateAppError(error, t) ?? t.common.somethingWentWrongRetry,
-          },
-        });
-      }
-      return;
+    if (current) {
+      // First, so the editor never compares its draft with the queued text.
+      clearDraft();
+      queueNote(todoId, current.base, current.value);
     }
-    const latest = noteDrafts.getState()[todoId];
-    if (!latest || compareValues(latest.value, value) === 0) {
-      noteDrafts.setState({ [todoId]: undefined });
-    } else {
-      noteDrafts.setState({ [todoId]: { base: value, value: latest.value } });
-      if (latest.saveAgain) {
-        await save();
-      }
+  };
+
+  const saveMine = () => {
+    const mine = draft ?? queued;
+
+    if (mine) {
+      clearDraft();
+      overwriteNote(todoId, mine.value);
     }
-  }
+  };
+
+  const useSaved = () => {
+    clearDraft();
+
+    if (queued) {
+      discardChange(queued);
+    }
+  };
 
   const editor = useEditor({
     content: (draft ? draft.value : description) ?? EMPTY_TODO_NOTE,
-    editable: isOnline,
     extensions: [
       Placeholder.configure({
         placeholder: t.todos.notePlaceholder,
@@ -119,14 +107,12 @@ export function TodoNoteEditor({
       const base = previous ? previous.base : description;
       noteDrafts.setState({
         [todoId]:
-          !previous?.saving && compareValues(value, base) === 0
-            ? undefined
-            : { base, value, saving: previous?.saving },
+          compareValues(value, base) === 0 ? undefined : { base, value },
       });
     },
     onBlur: () => {
-      if (!conflict && !draft?.error) {
-        void save();
+      if (!conflict) {
+        save();
       }
     },
   });
@@ -142,53 +128,48 @@ export function TodoNoteEditor({
     }
   }, [description, draft, editor]);
 
-  useEffect(() => {
-    if (!editor) {
-      return;
-    }
-
-    if (!isOnline && editor.isFocused) {
-      editor.commands.blur();
-    }
-
-    editor.setEditable(isOnline, false);
-  }, [editor, isOnline]);
-
   return (
-    <div
-      aria-disabled={!isOnline}
-      className="cursor-text rounded-lg border border-border bg-card/40 transition-colors hover:border-foreground/25 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:border-border dark:bg-card/30"
-    >
+    <div className="cursor-text rounded-lg border border-border bg-card/40 transition-colors hover:border-foreground/25 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-card/30">
       <EditorContent editor={editor} />
-      {conflict || draft?.error ? (
+      {conflict || error ? (
         <div
           className="flex flex-wrap items-center gap-2 px-3 pb-2 text-sm"
           role="alert"
         >
           <span className="text-destructive">
-            {conflict ? t.errors.noteChanged : draft?.error}
+            {conflict ? t.errors.noteChanged : error}
           </span>
-          <Button
-            type="button"
-            size="mobile"
-            variant="outline"
-            disabled={!isOnline}
-            onClick={() => void save(conflict)}
-          >
-            {conflict ? t.todos.saveMine : t.common.retry}
-          </Button>
-          {conflict && (
+          {conflict ? (
+            <>
+              <Button
+                type="button"
+                size="mobile"
+                variant="outline"
+                onClick={saveMine}
+              >
+                {t.todos.saveMine}
+              </Button>
+              <Button
+                type="button"
+                size="mobile"
+                variant="ghost"
+                onClick={useSaved}
+              >
+                {t.todos.useSaved}
+              </Button>
+            </>
+          ) : queued ? (
             <Button
               type="button"
               size="mobile"
-              variant="ghost"
+              variant="outline"
               onClick={() => {
-                noteDrafts.setState({ [todoId]: undefined });
+                retryChange(queued);
               }}
             >
-              {t.todos.useSaved}
+              {t.common.retry}
             </Button>
-          )}
+          ) : null}
         </div>
       ) : null}
     </div>

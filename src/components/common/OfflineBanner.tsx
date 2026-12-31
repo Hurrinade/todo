@@ -1,10 +1,11 @@
 import { WifiOff } from "lucide-react";
 
 import { useT } from "@/hooks";
-import { useNetworkStore } from "@/stores";
+import { useNetworkStore, useOfflineStore } from "@/stores";
 
 export default function OfflineBanner() {
   const isOnline = useNetworkStore((state) => state.isOnline);
+  const waiting = useOfflineStore((state) => state.changes.length);
   const t = useT();
 
   if (isOnline) {
@@ -17,7 +18,7 @@ export default function OfflineBanner() {
       role="status"
     >
       <WifiOff className="size-4 shrink-0" aria-hidden="true" />
-      {t.common.offlineBanner}
+      {t.sync.offline(waiting)}
     </div>
   );
 }

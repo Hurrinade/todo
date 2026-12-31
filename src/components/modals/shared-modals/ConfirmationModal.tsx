@@ -43,6 +43,7 @@ export default function ConfirmationModal({
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [isConfirming, setIsConfirming] = useState(false);
+  const needsConnection = !isOnline && !payload.allowOffline;
   const confirmVariant = payload.variant ?? "danger";
 
   const handleClose = async () => {
@@ -112,7 +113,7 @@ export default function ConfirmationModal({
               </div>
             </div>
           </DialogHeader>
-          {!isOnline ? (
+          {needsConnection ? (
             <p className="mt-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-foreground">
               {t.common.reconnectToConfirm}
             </p>
@@ -125,7 +126,7 @@ export default function ConfirmationModal({
               type="button"
               variant={confirmButtonVariants[confirmVariant]}
               onClick={() => void handleConfirm()}
-              disabled={!isOnline || isConfirming}
+              disabled={needsConnection || isConfirming}
               className="w-full sm:min-w-28 sm:w-auto"
               size="mobile"
             >
