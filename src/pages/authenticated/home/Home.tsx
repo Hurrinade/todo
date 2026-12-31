@@ -1,13 +1,10 @@
-import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
-import { useQuery } from "convex-helpers/react/cache";
 import { Suspense, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { createStore } from "zustand";
 
 import { TodoWorkspace } from "@/components/todo/TodoWorkspace";
 import { Spinner } from "@/components/ui/spinner";
-import { useT } from "@/hooks";
+import { useT, useTodoDetail } from "@/hooks";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type {
   NoteDrafts,
@@ -28,11 +25,7 @@ export default function Home() {
   const [activeListId, setActiveListId] = useState<
     TodoListSummary["_id"] | null
   >(locationState?.selectedListId ?? null);
-  // Cached, so opening the same todo or recipe again shows it right away.
-  const detail = useQuery(
-    api.queries.todos.get,
-    todoId ? { todoId: todoId as Id<"todos"> } : "skip",
-  );
+  const detail = useTodoDetail(todoId);
   const detailListId = detail?.todo.listId ?? null;
   const workspaceActiveListId = detailListId ?? activeListId;
 

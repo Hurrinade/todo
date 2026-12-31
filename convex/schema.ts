@@ -111,6 +111,9 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
     order: v.number(),
     updatedAt: v.number(),
+    // The ID the app gave the todo before it reached the server. A repeated
+    // create finds the first one, and changes made offline can refer to it.
+    clientId: v.optional(v.string()),
     // Set when the todo was added from a recipe ingredient, so the recipe can
     // show which lines are still on a shopping list. `ingredient` is the
     // recipe's own line, so the link survives reordering but not rewording.
@@ -132,6 +135,7 @@ export default defineSchema({
       "isCompleted",
       "order",
     ])
+    .index("by_client_id", ["clientId"])
     // Finds expired completed todos across all lists for the retention cron.
     .index("by_completed_and_completed_at", ["isCompleted", "completedAt"])
     .index("by_from_recipe_and_completed", [

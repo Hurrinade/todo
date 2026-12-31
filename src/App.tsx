@@ -1,3 +1,4 @@
+import { api } from "@convex/_generated/api";
 import { AuthLoading, useConvexAuth } from "convex/react";
 import { Suspense, useDeferredValue } from "react";
 import {
@@ -16,6 +17,8 @@ import { envConfig } from "@/config/env";
 import { useT } from "@/hooks";
 import { lazyPage } from "@/lib/lazy-page";
 import Root from "@/pages/Root";
+import { useOfflineStore } from "@/stores";
+import { getResultKey } from "@/utils";
 
 const Home = lazyPage(() => import("@/pages/authenticated/home/Home"));
 const TodoDetail = lazyPage(
@@ -47,8 +50,8 @@ function ProtectedRoutes() {
     false,
   );
 
-  // Home draws nothing until the session is confirmed, but mounting it now
-  // loads its code and sends its queries together with the session.
+  // Home shows the copy on this device until the session is confirmed. Mounting
+  // it now also sends its queries together with the session.
   if (isLoading) {
     return mountEarly ? <Outlet /> : null;
   }
@@ -90,17 +93,33 @@ function App() {
           </Routes>
         </Suspense>
       </main>
-      <AuthLoading>
-        <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
-          <Spinner />
-        </div>
-      </AuthLoading>
+      <SessionLoading />
       <Toaster
         position="bottom-right"
         duration={2000}
         mobileOffset={{ bottom: "calc(1rem + env(safe-area-inset-bottom))" }}
       />
     </div>
+  );
+}
+
+/** Covers the app until the session is confirmed, unless Home has a copy to show. */
+function SessionLoading() {
+  const { pathname } = useLocation();
+  const hasCopy = useOfflineStore(
+    (state) => getResultKey(api.queries.todoLists.list, {}) in state.results,
+  );
+
+  if (hasCopy && pathname.startsWith("/home")) {
+    return null;
+  }
+
+  return (
+    <AuthLoading>
+      <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+        <Spinner />
+      </div>
+    </AuthLoading>
   );
 }
 

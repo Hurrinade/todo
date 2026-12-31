@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
 import { MAX_RECIPE_URL_LENGTH } from "@convex/shared/recipe";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { createClientTodoId } from "@convex/shared/todo";
+import { useConvexAuth, useMutation } from "convex/react";
 import { CircleSlash } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -8,9 +9,11 @@ import { useNavigate } from "react-router";
 import { RecipeList } from "@/components/recipe/RecipeList";
 import { TodoComposer } from "@/components/todo/TodoComposer";
 import { TodoEmptyState } from "@/components/todo/TodoEmptyState";
+import { TodoFailedChanges } from "@/components/todo/TodoFailedChanges";
 import { TodoListHeader } from "@/components/todo/TodoListHeader";
 import { TodoCompletedHeader } from "@/components/todo/TodoCompletedHeader";
 import { TodoListSidebar } from "@/components/todo/TodoListSidebar";
+import { TodoOfflineCopy } from "@/components/todo/TodoOfflineCopy";
 import { TodoSectionedTaskList } from "@/components/todo/TodoSectionedTaskList";
 import { TodoSidebarToggle } from "@/components/todo/TodoSidebarToggle";
 import { TodoTaskList } from "@/components/todo/TodoTaskList";
@@ -21,8 +24,9 @@ import {
   SidebarProvider,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useT } from "@/hooks";
+import { useOfflineQuery, useT } from "@/hooks";
 import { translateAppError } from "@/i18n";
+import { queueChange } from "@/lib/todo-sync";
 import { cn } from "@/lib/utils";
 import { useNetworkStore, useTodoErrorStore } from "@/stores";
 import type {
@@ -30,16 +34,13 @@ import type {
   TodoListSummary,
   TodoRepositionArgs,
   TodoSection,
+  TodoTaskListProps,
   TodoWorkspaceProps,
 } from "@/types";
 import {
-  createTodoOptimistically,
   createTodoTitleContent,
+  getTodoKey,
   MAX_TODO_TITLE_LENGTH,
-  moveTodoOptimistically,
-  removeTodoOptimistically,
-  repositionTodoOptimistically,
-  toggleTodoOptimistically,
 } from "@/utils";
 
 type Draft = { title: string; error?: string };
@@ -50,27 +51,12 @@ export function TodoWorkspace({
   onActiveListIdChange,
 }: TodoWorkspaceProps) {
   const { isAuthenticated } = useConvexAuth();
-  const lists = useQuery(api.queries.todoLists.list) ?? [];
+  const listResult = useOfflineQuery(api.queries.todoLists.list, {});
+  const lists = listResult ?? [];
 
   const createSection = useMutation(api.mutations.todoSections.create);
   const renameSection = useMutation(api.mutations.todoSections.rename);
   const reorderSections = useMutation(api.mutations.todoSections.reorder);
-  const createTodo = useMutation(
-    api.mutations.todos.create,
-  ).withOptimisticUpdate(createTodoOptimistically);
-
-  const toggleTodo = useMutation(
-    api.mutations.todos.toggle,
-  ).withOptimisticUpdate(toggleTodoOptimistically);
-  const deleteTodo = useMutation(
-    api.mutations.todos.remove,
-  ).withOptimisticUpdate(removeTodoOptimistically);
-  const repositionTodo = useMutation(
-    api.mutations.todos.reposition,
-  ).withOptimisticUpdate(repositionTodoOptimistically);
-  const moveTodo = useMutation(api.mutations.todos.move).withOptimisticUpdate(
-    moveTodoOptimistically,
-  );
   const createRecipe = useMutation(api.mutations.recipes.create);
   const navigate = useNavigate();
 
@@ -95,25 +81,26 @@ export function TodoWorkspace({
   // Regular lists load open todos up front and page through completed ones.
   // Sectioned lists load every todo, so checked ones keep their place.
   // Recipe lists load their rows in RecipeList.
-  const regularTodoResult = useQuery(
+  const regularTodoResult = useOfflineQuery(
     api.queries.todos.listOpen,
     activeList?.kind === "regular" ? { listId: activeList._id } : "skip",
   );
-  const sectionedTodoResult = useQuery(
+  const sectionedTodoResult = useOfflineQuery(
     api.queries.todos.listSectioned,
     activeList?.kind === "sectioned" ? { listId: activeList._id } : "skip",
   );
   const todoResult =
     activeList?.kind === "sectioned" ? sectionedTodoResult : regularTodoResult;
-  const sectionResult = useQuery(
+  const sectionResult = useOfflineQuery(
     api.queries.todoSections.list,
     activeList?.kind === "sectioned" ? { listId: activeList._id } : "skip",
   );
   const sections = useMemo(() => sectionResult ?? [], [sectionResult]);
   const todos = useMemo(() => todoResult ?? [], [todoResult]);
 
-  // Each list keeps its own draft. Failed submissions wait behind the
-  // current text and return to the input as soon as it is submitted.
+  // Each list keeps its own draft. Failed recipes wait behind the current text
+  // and return to the input as soon as it is submitted. Todos can't fail here:
+  // they are queued on the device, and TodoFailedChanges shows refused ones.
   const handleCreateTodo = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -127,7 +114,7 @@ export function TodoWorkspace({
       return false;
     }
 
-    if (!isOnline) {
+    if (isRecipeList && !isOnline) {
       setErrorMessage(t.common.offlineAction);
       return false;
     }
@@ -135,33 +122,37 @@ export function TodoWorkspace({
     clearErrorMessage();
     const listId = activeList._id;
     setDrafts((prev) => ({ ...prev, [listId]: prev[listId].slice(1) }));
-    const form = event.currentTarget;
-    const request = isRecipeList
-      ? createRecipe({ listId, text: submittedTitle }).then((result) => {
-          // A recipe typed by hand opens so it can be written in.
-          if (result.kind === "manual" && form.isConnected) {
-            void navigate(`/home/todos/${result.todoId}`, {
-              state: { selectedListId: listId },
-            });
-          }
-        })
-      : createTodo({
-          listId: activeList._id,
-          title: createTodoTitleContent(submittedTitle),
-        });
 
-    request.catch((error: unknown) => {
-      const failed = {
-        title: submittedTitle,
-        error: isRecipeList
-          ? (translateAppError(error, t) ?? t.recipe.saveFailed)
-          : t.todos.addFailed,
-      };
-      setDrafts((prev) => ({
-        ...prev,
-        [listId]: [...prev[listId], failed],
-      }));
-    });
+    if (!isRecipeList) {
+      queueChange({
+        type: "create",
+        todoId: createClientTodoId(),
+        listId,
+        title: createTodoTitleContent(submittedTitle),
+      });
+      return true;
+    }
+
+    const form = event.currentTarget;
+    createRecipe({ listId, text: submittedTitle })
+      .then((result) => {
+        // A recipe typed by hand opens so it can be written in.
+        if (result.kind === "manual" && form.isConnected) {
+          void navigate(`/home/todos/${result.todoId}`, {
+            state: { selectedListId: listId },
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        const failed = {
+          title: submittedTitle,
+          error: translateAppError(error, t) ?? t.recipe.saveFailed,
+        };
+        setDrafts((prev) => ({
+          ...prev,
+          [listId]: [...prev[listId], failed],
+        }));
+      });
 
     return true;
   };
@@ -178,34 +169,19 @@ export function TodoWorkspace({
     clearErrorMessage();
   };
 
-  const handleToggleTodo = async (todoId: TodoListItem["_id"]) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
+  const handleToggleTodo = (todo: TodoListItem) => {
     clearErrorMessage();
-
-    try {
-      await toggleTodo({ todoId });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-    }
+    queueChange({
+      type: "setCompleted",
+      todoId: getTodoKey(todo),
+      todo,
+      completed: !todo.isCompleted,
+    });
   };
 
-  const handleDeleteTodo = async (todoId: TodoListItem["_id"]) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
+  const handleDeleteTodo = (todo: TodoListItem) => {
     clearErrorMessage();
-
-    try {
-      await deleteTodo({ todoId });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-    }
+    queueChange({ type: "remove", todoId: getTodoKey(todo), todo });
   };
 
   const handleCreateSection = async (title: string) => {
@@ -267,55 +243,45 @@ export function TodoWorkspace({
     }
   };
 
-  const handleMoveTodo = async (
-    todoId: TodoListItem["_id"],
+  const handleMoveTodo = (
+    todo: TodoListItem,
     targetSectionId: TodoSection["_id"],
     targetIndex: number,
   ) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
     clearErrorMessage();
-
-    try {
-      await moveTodo({ todoId, targetSectionId, targetIndex });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-      throw error;
-    }
+    queueChange({
+      type: "move",
+      todoId: getTodoKey(todo),
+      targetSectionId,
+      targetIndex,
+    });
   };
 
-  const handleRepositionTodo = async (
-    todoId: TodoRepositionArgs["todoId"],
-    anchorTodoId: TodoRepositionArgs["anchorTodoId"],
+  const handleRepositionTodo = (
+    todo: TodoListItem,
+    anchorTodo: TodoListItem,
     placement: TodoRepositionArgs["placement"],
   ) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      throw new Error(t.common.offlineAction);
-    }
-
     clearErrorMessage();
-
-    try {
-      await repositionTodo({ todoId, anchorTodoId, placement });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-      throw error;
-    }
+    queueChange({
+      type: "reposition",
+      todoId: getTodoKey(todo),
+      anchorTodoId: getTodoKey(anchorTodo),
+      placement,
+    });
   };
 
-  // Mounted early so the queries above travel with the session. Show nothing
-  // until the server has accepted it.
-  if (!isAuthenticated) {
+  // Mounted early so the queries above travel with the session. Until the
+  // server answers, this shows the copy on the device, if there is one.
+  if (!listResult) {
     return null;
   }
 
   return (
     <main className="h-full w-full overflow-hidden bg-background text-foreground">
-      <SidebarProvider className="h-full min-h-0 bg-background">
+      {isAuthenticated ? <TodoOfflineCopy lists={lists} /> : null}
+      {/* Fills its parent, not the screen, so the offline banner fits above. */}
+      <SidebarProvider className="relative h-full min-h-0 bg-background supports-[height:100dvh]:min-h-0">
         <TodoListSidebar
           lists={lists}
           activeListId={activeList?._id ?? null}
@@ -333,7 +299,7 @@ export function TodoWorkspace({
             detailPanel={detailPanel}
             errorMessage={errorMessage}
             createTodoError={createTodoError}
-            isOnline={isOnline}
+            canCreate={isOnline || activeList?.kind !== "recipe"}
             newTodoTitle={newTodoTitle}
             onCreateSection={handleCreateSection}
             onCreateTodo={handleCreateTodo}
@@ -362,28 +328,24 @@ type TodoWorkspaceContentProps = {
   detailPanel?: ReactNode;
   errorMessage: string | null;
   createTodoError: string | null;
-  isOnline: boolean;
+  canCreate: boolean;
   newTodoTitle: string;
   onCreateSection: (title: string) => Promise<void>;
   onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
-  onDeleteTodo: (todoId: TodoListItem["_id"]) => Promise<void>;
+  onDeleteTodo: (todo: TodoListItem) => void;
   onMoveTodo: (
-    todoId: TodoListItem["_id"],
+    todo: TodoListItem,
     targetSectionId: TodoSection["_id"],
     targetIndex: number,
-  ) => Promise<void>;
+  ) => void;
   onRenameSection: (
     sectionId: TodoSection["_id"],
     title: string,
   ) => Promise<void>;
   onReorderSections: (sectionIds: TodoSection["_id"][]) => Promise<void>;
-  onRepositionTodo: (
-    todoId: TodoRepositionArgs["todoId"],
-    anchorTodoId: TodoRepositionArgs["anchorTodoId"],
-    placement: TodoRepositionArgs["placement"],
-  ) => Promise<void>;
+  onRepositionTodo: TodoTaskListProps["onRepositionTodo"];
   onTodoTitleChange: (title: string) => void;
-  onToggleTodo: (todoId: TodoListItem["_id"]) => Promise<void>;
+  onToggleTodo: (todo: TodoListItem) => void;
   todos: TodoListItem[];
   sectionResult: TodoSection[] | undefined;
   sections: TodoSection[];
@@ -397,7 +359,7 @@ function TodoWorkspaceContent({
   detailPanel,
   errorMessage,
   createTodoError,
-  isOnline,
+  canCreate,
   newTodoTitle,
   onCreateSection,
   onCreateTodo,
@@ -426,6 +388,8 @@ function TodoWorkspaceContent({
           {errorMessage}
         </div>
       )}
+
+      <TodoFailedChanges />
 
       <TodoWorkspaceSplitView detailPanel={detailPanel}>
         {activeList ? (
@@ -494,7 +458,7 @@ function TodoWorkspaceContent({
                 key={activeList._id}
                 title={newTodoTitle}
                 createError={createTodoError}
-                isOnline={isOnline}
+                canSubmit={canCreate}
                 variant={activeList.kind === "recipe" ? "recipe" : "todo"}
                 onTitleChange={onTodoTitleChange}
                 onCreateTodo={onCreateTodo}

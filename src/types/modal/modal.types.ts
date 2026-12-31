@@ -8,6 +8,8 @@ export type ConfirmModalPayload = {
   confirmText?: string;
   cancelText?: string;
   variant?: ConfirmVariant;
+  /** For actions that also work without a connection. */
+  allowOffline?: boolean;
   onConfirm: () => void | Promise<void>;
   onCancel?: () => void | Promise<void>;
 };

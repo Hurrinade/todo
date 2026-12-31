@@ -38,12 +38,29 @@ export const hr: Messages = {
     reloadWithoutDrafts: "Učitaj bez nespremljenog teksta",
     loadingPage: "Učitavam stranicu",
     offline: "Niste povezani.",
-    offlineBanner:
-      "Niste povezani. Možete pregledavati, ali promjene su zaustavljene.",
     offlineAction: "Niste povezani. Povežite se kako biste spremili promjene.",
     reconnectToConfirm: "Povežite se prije potvrde ove promjene.",
     somethingWentWrong: "Nešto nije u redu.",
     somethingWentWrongRetry: "Nešto nije u redu. Pokušajte ponovno.",
+  },
+  sync: {
+    offline: (waiting) =>
+      waiting === 0
+        ? "Niste povezani. Promjene zadataka spremit će se kad se povežete."
+        : `Niste povezani. Čeka na slanje: ${count(waiting, "promjena", "promjene", "promjena")}.`,
+    todoNotAdded: (title) => `„${title}” nije dodano.`,
+    todoGone: (title) =>
+      title
+        ? `„${title}” je obrisano, pa vaša izmjena nije spremljena.`
+        : "Zadatak je obrisan, pa vaša izmjena nije spremljena.",
+    noteOf: (title, reason) => `„${title}”: ${reason}`,
+    openNote: "Otvori bilješku",
+    discard: "Odbaci",
+    completedOffline: "Povežite se za prikaz starijih završenih zadataka.",
+    todoNotSaved: "Nije spremljeno na ovom uređaju. Povežite se za otvaranje.",
+    signOutTitle: "Odjava bez slanja promjena?",
+    signOutMessage: (waiting) =>
+      `Još nije poslano: ${count(waiting, "promjena", "promjene", "promjena")}. Odjavom se brišu.`,
   },
   auth: {
     signIn: "Prijava",
@@ -205,7 +222,6 @@ export const hr: Messages = {
       "Izradite popis u bočnoj traci i počnite dodavati zadatke.",
     empty: "Ovdje nema zadataka",
     emptyDescription: "Dodajte zadatak i počnite slagati ovaj popis.",
-    addFailed: "Zadatak nije dodan. Pokušajte ponovno.",
     completedCount: (total: number) => `Završeno ${total}`,
     loadingCompleted: "Učitavam završene zadatke",
     completedLoadFailed: "Završeni zadaci nisu učitani.",
@@ -243,7 +259,6 @@ export const hr: Messages = {
       placeholder: "Dodajte sljedeći zadatak",
       inputLabel: "Naziv novog zadatka",
       submitLabel: "Dodaj zadatak",
-      reconnectLabel: "Povežite se kako biste dodali zadatak",
       tooLong: (length: number, max: number) =>
         `Naziv je predug (${length}/${max}).`,
     },

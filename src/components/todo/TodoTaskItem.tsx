@@ -11,14 +11,13 @@ import { SwipeAction } from "@/components/common/SwipeAction";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
-import { useNetworkStore } from "@/stores";
 import type { TodoListItem } from "@/types";
-import { getTodoTitleText, isOptimisticTodo } from "@/utils";
+import { getTodoKey, getTodoTitleText } from "@/utils";
 
 export type TodoTaskItemProps = {
   todo: TodoListItem;
-  onToggleTodo: (todoId: TodoListItem["_id"]) => void;
-  onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
+  onToggleTodo: (todo: TodoListItem) => void;
+  onDeleteTodo: (todo: TodoListItem) => void;
   /** Keep it stable: a new function makes dnd-kit register the handle again. */
   dragHandleRef?: (element: Element | null) => void;
   isReorderEnabled?: boolean;
@@ -32,10 +31,7 @@ export function TodoTaskItem({
   isReorderEnabled = false,
 }: TodoTaskItemProps) {
   const navigate = useNavigate();
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  // An unconfirmed todo has no server id yet, so it can't be opened or changed.
-  const isPending = isOptimisticTodo(todo);
 
   return (
     <SwipeAction
@@ -44,9 +40,8 @@ export function TodoTaskItem({
           type="button"
           size="icon"
           variant="ghost"
-          disabled={!isOnline || isPending}
           onClick={() => {
-            onDeleteTodo(todo._id);
+            onDeleteTodo(todo);
           }}
           aria-label={t.todos.delete}
           className="h-full flex-1 rounded-none bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive dark:hover:bg-destructive/25! dark:hover:text-destructive/80!"
@@ -65,10 +60,9 @@ export function TodoTaskItem({
             type="button"
             variant="ghost"
             size="icon-mobile-sm"
-            disabled={!isOnline || isPending}
             aria-label={t.todos.reorder}
             data-swipe-ignore
-            className="shrink-0 cursor-grab touch-none text-muted-foreground/65 hover:text-foreground disabled:cursor-default disabled:opacity-45"
+            className="shrink-0 cursor-grab touch-none text-muted-foreground/65 hover:text-foreground"
             ref={dragHandleRef}
           >
             <GripVertical className="size-4" />
@@ -78,10 +72,9 @@ export function TodoTaskItem({
           type="button"
           variant="ghost"
           size="icon-mobile-sm"
-          disabled={!isOnline || isPending}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleTodo(todo._id);
+            onToggleTodo(todo);
           }}
           className="shrink-0 text-muted-foreground hover:text-primary"
           aria-label={todo.isCompleted ? t.todos.markOpen : t.todos.complete}
@@ -95,9 +88,8 @@ export function TodoTaskItem({
 
         <button
           type="button"
-          disabled={isPending}
           onClick={() => {
-            void navigate(`/home/todos/${todo._id}`, {
+            void navigate(`/home/todos/${getTodoKey(todo)}`, {
               state: { selectedListId: todo.listId },
             });
           }}

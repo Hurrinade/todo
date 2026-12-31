@@ -52,13 +52,13 @@ export type TodoTaskListProps = {
   list: TodoListSummary;
   openTodos: TodoListItem[];
   scrollElement: HTMLDivElement | null;
-  onToggleTodo: (todoId: TodoListItem["_id"]) => void;
-  onDeleteTodo: (todoId: TodoListItem["_id"]) => void;
+  onToggleTodo: (todo: TodoListItem) => void;
+  onDeleteTodo: (todo: TodoListItem) => void;
   onRepositionTodo: (
-    todoId: TodoRepositionArgs["todoId"],
-    anchorTodoId: TodoRepositionArgs["anchorTodoId"],
+    todo: TodoListItem,
+    anchorTodo: TodoListItem,
     placement: TodoRepositionArgs["placement"],
-  ) => Promise<void>;
+  ) => void;
 };
 
 export type TodoPaginationErrorBoundaryProps = {

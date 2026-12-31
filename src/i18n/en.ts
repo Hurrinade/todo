@@ -29,12 +29,29 @@ export const en = {
     reloadWithoutDrafts: "Reload without unsaved text",
     loadingPage: "Loading page",
     offline: "You are offline.",
-    offlineBanner:
-      "You're offline. Viewing remains available, but changes are paused.",
     offlineAction: "You're offline. Reconnect to make changes.",
     reconnectToConfirm: "Reconnect before confirming this change.",
     somethingWentWrong: "Something went wrong.",
     somethingWentWrongRetry: "Something went wrong. Please try again.",
+  },
+  sync: {
+    offline: (waiting: number) =>
+      waiting === 0
+        ? "You're offline. Todo changes sync when you reconnect."
+        : `You're offline. ${waiting} ${waiting === 1 ? "change syncs" : "changes sync"} when you reconnect.`,
+    todoNotAdded: (title: string) => `Couldn't add “${title}”.`,
+    todoGone: (title?: string) =>
+      title
+        ? `“${title}” was deleted, so your edit was not saved.`
+        : "The todo was deleted, so your edit was not saved.",
+    noteOf: (title: string, reason: string) => `“${title}”: ${reason}`,
+    openNote: "Open note",
+    discard: "Discard",
+    completedOffline: "Reconnect to see older completed todos.",
+    todoNotSaved: "It isn't saved on this device. Reconnect to open it.",
+    signOutTitle: "Sign out without syncing?",
+    signOutMessage: (waiting: number) =>
+      `${waiting} ${waiting === 1 ? "change has" : "changes have"} not synced yet. Signing out deletes ${waiting === 1 ? "it" : "them"}.`,
   },
   auth: {
     signIn: "Sign in",
@@ -196,7 +213,6 @@ export const en = {
       "Create a list in the left rail to start collecting todos.",
     empty: "No todos here",
     emptyDescription: "Add a todo to start shaping this list.",
-    addFailed: "Couldn't add todo. Try again.",
     completedCount: (count: number) => `Completed ${count}`,
     loadingCompleted: "Loading completed todos",
     completedLoadFailed: "Completed todos could not be loaded.",
@@ -234,7 +250,6 @@ export const en = {
       placeholder: "Add the next thing",
       inputLabel: "New todo title",
       submitLabel: "Add todo",
-      reconnectLabel: "Reconnect to add todo",
       tooLong: (length: number, max: number) =>
         `Title is too long (${length}/${max}).`,
     },

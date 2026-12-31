@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import type { TodoDetailViewProps } from "@/types";
+import { getTodoKey } from "@/utils";
 
 export function TodoDetailView({
   detail,
-  errorMessage,
   onClose,
   onRenameTodo,
   noteDrafts,
@@ -85,15 +85,9 @@ export function TodoDetailView({
           ) : null}
         </header>
 
-        {errorMessage ? (
-          <div className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {errorMessage}
-          </div>
-        ) : null}
-
         <section className="flex min-w-0 flex-1 flex-col gap-8 px-1 py-2 sm:px-2">
           <TodoDetailTitle
-            key={`${todo._id}-${JSON.stringify(todo.title)}`}
+            key={`${getTodoKey(todo)}-${JSON.stringify(todo.title)}`}
             todo={todo}
             onRenameTodo={onRenameTodo}
           />
@@ -106,7 +100,7 @@ export function TodoDetailView({
               {t.todos.note}
             </label>
             <TodoNoteEditor
-              key={todo._id}
+              key={getTodoKey(todo)}
               todo={todo}
               noteDrafts={noteDrafts}
             />
