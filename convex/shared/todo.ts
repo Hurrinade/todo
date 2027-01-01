@@ -9,22 +9,6 @@ const MAX_LIST_EMOJI_LENGTH = 16;
 export const MAX_TODOS_PER_BATCH = 50;
 export const DEFAULT_TODO_SECTION_TITLE = "Other";
 
-// "-" never appears in a Convex ID, so the two kinds can't be mixed up.
-const CLIENT_TODO_ID_PATTERN = /^new-[0-9a-f-]{36}$/;
-
-/** An ID for a todo that is not on the server yet. */
-export function createClientTodoId() {
-  return `new-${crypto.randomUUID()}`;
-}
-
-export function requireClientTodoId(clientId: string) {
-  if (!CLIENT_TODO_ID_PATTERN.test(clientId)) {
-    throw appError("invalid_input", "Invalid client ID.");
-  }
-
-  return clientId;
-}
-
 // Recipe lists hold saved recipes: their todos are never completed, and each
 // one has a row in the recipes table with the copied page content.
 export const todoListKindValidator = v.union(

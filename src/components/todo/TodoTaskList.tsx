@@ -14,7 +14,7 @@ import { useCompletedTodos, useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoTaskListProps, TodoVirtualRow } from "@/types";
-import { getTodoKey, todoDragSensors } from "@/utils";
+import { getStableId, todoDragSensors } from "@/utils";
 
 const LOAD_MORE_THRESHOLD = 8;
 
@@ -81,7 +81,7 @@ function TodoVirtualTaskRows({
 
   const rows = useMemo<TodoVirtualRow[]>(() => {
     const nextRows: TodoVirtualRow[] = orderedOpenTodos.map((todo) => ({
-      key: `open-${getTodoKey(todo)}`,
+      key: `open-${getStableId(todo)}`,
       type: "open",
       todo,
     }));
@@ -95,7 +95,7 @@ function TodoVirtualTaskRows({
     if (shouldLoadCompleted) {
       nextRows.push(
         ...results.map((todo) => ({
-          key: `completed-${getTodoKey(todo)}`,
+          key: `completed-${getStableId(todo)}`,
           type: "completed" as const,
           todo,
         })),

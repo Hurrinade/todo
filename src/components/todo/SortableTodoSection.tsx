@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import type { TodoListItem, TodoSection } from "@/types";
-import { getTodoKey } from "@/utils";
+import { getStableId } from "@/utils";
 
 type SortableTodoSectionProps = {
   section: TodoSection;
@@ -42,7 +42,7 @@ export function SortableTodoSection({
     handleRef: sectionHandleRef,
     isDragging,
   } = useSortable({
-    id: section._id,
+    id: getStableId(section),
     index,
     group: "sections",
     type: "section",
@@ -54,7 +54,7 @@ export function SortableTodoSection({
     },
   });
   const { ref: dropRef } = useDroppable({
-    id: `section-drop-${section._id}`,
+    id: `section-drop-${getStableId(section)}`,
     type: "section-drop",
     accept: "todo",
     collisionPriority: CollisionPriority.Low,
@@ -82,7 +82,7 @@ export function SortableTodoSection({
         isDragging && "relative z-20 shadow-lg shadow-background/25",
       )}
     >
-      <AccordionItem value={section._id} className="border-none">
+      <AccordionItem value={getStableId(section)} className="border-none">
         <div className="flex items-center gap-1 px-1 pointer-fine:px-1.5 pointer-fine:py-1">
           <Button
             type="button"
@@ -128,9 +128,9 @@ export function SortableTodoSection({
               <div role="list" className="flex flex-col gap-1">
                 {todos.map((todo, todoIndex) => (
                   <SortableTodoTaskItem
-                    key={getTodoKey(todo)}
+                    key={getStableId(todo)}
                     index={todoIndex}
-                    group={section._id}
+                    group={getStableId(section)}
                     isReorderEnabled
                     animateIdleReorder
                     todo={todo}

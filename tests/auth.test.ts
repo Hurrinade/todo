@@ -6,8 +6,8 @@ import { Webhook } from "svix";
 
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
+import { createClientId } from "../convex/shared/clientId";
 import {
-  createClientTodoId,
   createTodoNoteContent,
   createTodoTitleContent,
 } from "../convex/shared/todo";
@@ -527,7 +527,7 @@ describe("MCP key compatibility", () => {
       title: "Groceries",
       kind: "regular",
     });
-    const clientId = createClientTodoId();
+    const clientId = createClientId<"todos">();
     const create = () =>
       actor.mutation(api.mutations.todos.create, {
         listId,
@@ -559,6 +559,71 @@ describe("MCP key compatibility", () => {
     expect(await actor.query(api.queries.todoLists.list)).toMatchObject([
       { openTodoCount: 0, completedTodoCount: 1 },
     ]);
+  });
+
+  test("a list, section and todo made offline sync once and stay private", async () => {
+    const { t } = await setup();
+    const { actor } = await finishEmail(t, "native@example.test");
+    const { actor: stranger } = await finishEmail(t, "stranger@example.test");
+    const list = createClientId<"todoLists">();
+    const section = createClientId<"todoSections">();
+    const todo = createClientId<"todos">();
+    const sync = async (user: typeof actor) => {
+      await user.mutation(api.mutations.todoLists.create, {
+        title: "Trip",
+        kind: "sectioned",
+        clientId: list,
+      });
+      await user.mutation(api.mutations.todoSections.create, {
+        listId: list,
+        title: "Packing",
+        clientId: section,
+      });
+      await user.mutation(api.mutations.todos.create, {
+        listId: list,
+        title: createTodoTitleContent("Passport"),
+        clientId: todo,
+      });
+      await user.mutation(api.mutations.todos.move, {
+        todoId: todo,
+        targetSectionId: section,
+        targetIndex: 0,
+      });
+      // The default section answers to the ID of its list.
+      await user.mutation(api.mutations.todoSections.reorder, {
+        listId: list,
+        sectionIds: [section, list],
+      });
+    };
+
+    await sync(actor);
+    await sync(actor);
+
+    const lists = await actor.query(api.queries.todoLists.list);
+    expect(lists).toMatchObject([{ title: "Trip", openTodoCount: 1 }]);
+    const args = { listId: lists[0]._id };
+    const sections = await actor.query(api.queries.todoSections.list, args);
+    expect(sections).toMatchObject([
+      { title: "Packing" },
+      { isDefault: true, clientId: list },
+    ]);
+    expect(
+      await actor.query(api.queries.todos.listSectioned, args),
+    ).toMatchObject([{ clientId: todo, sectionId: sections[0]._id }]);
+
+    await expect(sync(stranger)).rejects.toThrow("listNotFound");
+    for (const [change, changeArgs] of [
+      [api.mutations.todoLists.rename, { listId: list, title: "Mine" }],
+      [
+        api.mutations.todoSections.rename,
+        { sectionId: section, title: "Mine" },
+      ],
+      [api.mutations.todos.clearCompleted, { listId: list }],
+    ] as const) {
+      await expect(stranger.mutation(change, changeArgs)).rejects.toThrow(
+        "listNotFound",
+      );
+    }
   });
 
   test("native-only accounts create keys, and keys grant MCP access only", async () => {

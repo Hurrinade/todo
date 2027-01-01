@@ -9,15 +9,15 @@ import { Accordion } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks";
-import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoSection } from "@/types";
-import { todoDragSensors } from "@/utils";
+import { getStableId, todoDragSensors } from "@/utils";
 
 type TodoSectionedTaskListProps = {
   sections: TodoSection[];
   /** Open and checked todos, ascending by order. */
   todos: TodoListItem[];
-  onCreateSection: (title: string) => Promise<void>;
+  /** Returns false when the title can't be used. */
+  onCreateSection: (title: string) => boolean;
   onRenameSection: (section: TodoSection, title: string) => void;
   onReorderSections: (sectionIds: TodoSection["_id"][]) => void;
   onToggleTodo: (todo: TodoListItem) => void;
@@ -57,10 +57,8 @@ export function TodoSectionedTaskList({
   onMoveTodo,
   onDeleteTodo,
 }: TodoSectionedTaskListProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [newSectionTitle, setNewSectionTitle] = useState("");
-  const [isCreatingSection, setIsCreatingSection] = useState(false);
   const [orderedSections, setOrderedSections] = useState(sections);
   const [sectionTodoMap, setSectionTodoMap] = useState(() =>
     buildSectionTodoMap(sections, todos),
@@ -80,25 +78,14 @@ export function TodoSectionedTaskList({
     }
   }, [sections, todos]);
   const openSectionIds = sections
-    .map((section) => section._id)
+    .map(getStableId)
     .filter((sectionId) => !closedSectionIds.includes(sectionId));
 
-  const handleCreateSection = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleCreateSection = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!newSectionTitle.trim()) {
-      return;
-    }
-
-    setIsCreatingSection(true);
-
-    try {
-      await onCreateSection(newSectionTitle);
+    if (newSectionTitle.trim() && onCreateSection(newSectionTitle)) {
       setNewSectionTitle("");
-    } finally {
-      setIsCreatingSection(false);
     }
   };
 
@@ -125,12 +112,11 @@ export function TodoSectionedTaskList({
             setNewSectionTitle(event.target.value);
           }}
           placeholder={t.todos.newSection}
-          disabled={!isOnline}
           className="h-11 min-w-0 flex-1 rounded-sm pointer-fine:h-8"
         />
         <Button
           type="submit"
-          disabled={!isOnline || isCreatingSection || !newSectionTitle.trim()}
+          disabled={!newSectionTitle.trim()}
           aria-label={t.todos.addSection}
           className="h-11 min-w-11 shrink-0 rounded-sm pointer-fine:h-8 pointer-fine:min-w-8"
         >
@@ -298,7 +284,7 @@ export function TodoSectionedTaskList({
 
             setClosedSectionIds(
               sections
-                .map((section) => section._id)
+                .map(getStableId)
                 .filter((sectionId) => !nextOpenSectionIdSet.has(sectionId)),
             );
           }}
@@ -306,11 +292,14 @@ export function TodoSectionedTaskList({
           <ul className="flex flex-col gap-2">
             {orderedSections.map((section, index) => (
               <SortableTodoSection
-                key={section._id}
+                key={getStableId(section)}
                 // `orderedSections` is a render behind, which would flash the
-                // old title after a rename.
+                // old title after a rename. A new section also gets its server
+                // ID there first.
                 section={
-                  sections.find(({ _id }) => _id === section._id) ?? section
+                  sections.find(
+                    (current) => getStableId(current) === getStableId(section),
+                  ) ?? section
                 }
                 index={index}
                 todos={sectionTodoMap[section._id] ?? []}

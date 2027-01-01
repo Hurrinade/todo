@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { isClientId } from "@convex/shared/clientId";
 import { useMutation } from "convex/react";
 import { Link2 } from "lucide-react";
 import { useState } from "react";
@@ -67,7 +68,7 @@ export function TodoListInviteActions({ list }: { list: TodoListSummary }) {
               type="button"
               variant="ghost"
               size="icon-mobile"
-              disabled={!isOnline || isCreating}
+              disabled={!isOnline || isClientId(list._id) || isCreating}
               onClick={() => void handleGenerateInvite()}
               aria-label={label}
               className="shrink-0 text-foreground/85"

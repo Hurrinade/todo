@@ -9,7 +9,7 @@ import {
   requireListAccess,
 } from "../shared/auth";
 import { getRecipeView } from "../shared/recipe";
-import { findTodo } from "../shared/todoRecord";
+import { findTodo } from "../shared/clientId";
 
 // Null when the todo is gone or the viewer is not on its list. Anyone can open
 // a copied todo URL, so this is an expected state and must not fail the page.

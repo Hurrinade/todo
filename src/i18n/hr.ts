@@ -177,7 +177,6 @@ export const hr: Messages = {
     createTitle: "Novi popis",
     createDescription: "Odaberite naziv i vrstu koja najbolje odgovara popisu.",
     create: "Izradi popis",
-    reconnectToCreate: "Povežite se kako biste izradili popis.",
     emoji: "Emoji popisa",
     loadingEmoji: "Učitavam emojije",
     name: "Naziv popisa",

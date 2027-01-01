@@ -31,7 +31,8 @@ import { saveRecipeCopy } from "../system/recipes";
  */
 export const create = mutation({
   args: {
-    listId: v.id("todoLists"),
+    // Also takes the client ID of a list made offline.
+    listId: v.string(),
     text: v.string(),
     // The app makes this ID for the recipe's todo, so repeating a create
     // returns the first recipe. Older versions of the app omit it.
@@ -47,8 +48,8 @@ export const create = mutation({
       return { todoId: saved._id, kind: input.kind };
     }
 
-    await requireListAccess(ctx, args.listId, userId);
-    const list = await ctx.db.get(args.listId);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
+    const list = await ctx.db.get(listId);
 
     if (!list) {
       throw notFoundError("todoLists");
@@ -70,7 +71,7 @@ export const create = mutation({
       const existing = await ctx.db
         .query("recipes")
         .withIndex("by_list_id_and_source_url", (q) =>
-          q.eq("listId", args.listId).eq("sourceUrl", sourceUrl),
+          q.eq("listId", listId).eq("sourceUrl", sourceUrl),
         )
         .first();
 
@@ -85,19 +86,19 @@ export const create = mutation({
 
     const now = Date.now();
     const todoId = await ctx.db.insert("todos", {
-      listId: args.listId,
+      listId,
       title: createTodoTitleContent(title),
       clientId: args.clientId,
       isCompleted: false,
       order: await getFirstOrder(ctx, {
-        listId: args.listId,
+        listId,
         sectionId: undefined,
         isCompleted: false,
       }),
       updatedAt: now,
     });
     const recipeId = await ctx.db.insert("recipes", {
-      listId: args.listId,
+      listId,
       todoId,
       sourceUrl,
       status: sourceUrl ? "importing" : "ready",
@@ -106,7 +107,7 @@ export const create = mutation({
       updatedAt: now,
     });
 
-    await updateTodoListStats(ctx, args.listId, {
+    await updateTodoListStats(ctx, listId, {
       openTodoDelta: 1,
       updatedAt: now,
     });

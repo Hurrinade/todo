@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/select";
 import type { CreateTodoListModalPayload, TodoListKind } from "@/types";
 import { useT } from "@/hooks";
-import { useNetworkStore } from "@/stores";
 
 type CreateTodoListModalProps = {
   open: boolean;
@@ -33,64 +32,31 @@ export default function CreateTodoListModal({
   onOpenChange,
   payload,
 }: CreateTodoListModalProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [title, setTitle] = useState("");
   const [emoji, setEmoji] = useState("📝");
   const [kind, setKind] = useState<TodoListKind>("regular");
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleClose = () => {
-    if (isSubmitting) {
-      return;
-    }
-
-    onOpenChange(false);
-  };
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const normalizedTitle = title.trim();
 
-    if (!normalizedTitle || isSubmitting) {
-      return;
-    }
-
-    if (!isOnline) {
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    try {
-      const didCreateList = await payload.onSubmit({
+    if (
+      normalizedTitle &&
+      payload.onSubmit({
         title: normalizedTitle,
         emoji: emoji.trim() || undefined,
         kind,
-      });
-
-      if (didCreateList) {
-        onOpenChange(false);
-      }
-    } finally {
-      setIsSubmitting(false);
+      })
+    ) {
+      onOpenChange(false);
     }
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          handleClose();
-        }
-      }}
-    >
-      <DialogContent
-        className="w-[calc(100vw-2rem)] max-w-md gap-0 overflow-y-auto p-0"
-        showCloseButton={!isSubmitting}
-      >
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-md gap-0 overflow-y-auto p-0">
         <form onSubmit={handleSubmit}>
           <div className="px-5 pt-6 pb-5 sm:px-6">
             <DialogHeader className="text-left">
@@ -111,7 +77,6 @@ export default function CreateTodoListModal({
                   value={emoji}
                   ariaLabel={t.lists.emoji}
                   onEmojiChange={setEmoji}
-                  disabled={!isOnline || isSubmitting}
                   className="pointer-fine:size-10"
                 />
               </div>
@@ -125,7 +90,6 @@ export default function CreateTodoListModal({
                 </label>
                 <Select
                   value={kind}
-                  disabled={!isOnline || isSubmitting}
                   onValueChange={(value) => {
                     setKind(value as TodoListKind);
                   }}
@@ -163,7 +127,6 @@ export default function CreateTodoListModal({
                   aria-label={t.lists.name}
                   value={title}
                   autoFocus
-                  disabled={!isOnline || isSubmitting}
                   onChange={(event) => {
                     setTitle(event.target.value);
                   }}
@@ -172,11 +135,6 @@ export default function CreateTodoListModal({
                 />
               </div>
             </div>
-            {!isOnline ? (
-              <p className="mt-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-foreground">
-                {t.lists.reconnectToCreate}
-              </p>
-            ) : null}
           </div>
 
           <div className="bg-card px-5 py-4 sm:px-6">
@@ -184,8 +142,9 @@ export default function CreateTodoListModal({
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleClose}
-                disabled={isSubmitting}
+                onClick={() => {
+                  onOpenChange(false);
+                }}
                 className="w-full sm:min-w-24 sm:w-auto"
                 size="mobile"
               >
@@ -193,11 +152,11 @@ export default function CreateTodoListModal({
               </Button>
               <Button
                 type="submit"
-                disabled={!isOnline || isSubmitting || !title.trim()}
+                disabled={!title.trim()}
                 className="w-full sm:min-w-28 sm:w-auto"
                 size="mobile"
               >
-                {isSubmitting ? t.common.creating : t.lists.create}
+                {t.lists.create}
               </Button>
             </DialogFooter>
           </div>

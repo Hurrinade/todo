@@ -48,7 +48,7 @@ export function TodoCompletedHeader({
         clearError();
         queueCompletedAction(
           removing ? "clearCompleted" : "uncheckCompleted",
-          list._id,
+          list,
           removing ? [] : completedTodos,
         );
       },

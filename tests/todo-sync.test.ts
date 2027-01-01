@@ -4,7 +4,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { appError } from "../convex/shared/errors";
 import { createTodoTitleContent } from "../convex/shared/todo";
-import type { TodoChangeInput } from "../src/types";
+import type { TodoChangeInput, TodoListSummary } from "../src/types";
 
 type Call = { name: string; args: Record<string, unknown> };
 
@@ -47,6 +47,7 @@ await mock.module("../src/lib/convex-client", () => ({
 const { clearOfflineData, confirmOwner, unconfirmOwner, useOfflineStore } =
   await import("../src/stores/offline/offline-store");
 const {
+  discardChange,
   queueChange,
   queueCompletedAction,
   queueNote,
@@ -55,13 +56,26 @@ const {
 } = await import("../src/lib/todo-sync");
 
 const listId = "list" as Id<"todoLists">;
+const list: TodoListSummary = {
+  _id: listId,
+  _creationTime: 0,
+  title: "List",
+  kind: "regular",
+  userId: "marko",
+  order: 0,
+  isOwner: true,
+  openTodoCount: 0,
+  completedTodoCount: 0,
+  memberCount: 1,
+  updatedAt: 0,
+};
 const getQueue = () => useOfflineStore.getState().changes;
 const settle = () => Bun.sleep(5);
 
-const create = (todoId: string): TodoChangeInput => ({
+const create = (todoId: string, inList = listId): TodoChangeInput => ({
   type: "create",
   todoId,
-  listId,
+  listId: inList,
   title: createTodoTitleContent(todoId),
 });
 const rename = (todoId: string): TodoChangeInput => ({
@@ -138,6 +152,36 @@ test("a refused todo is kept with its later changes and does not block others", 
   expect(getQueue()).toEqual([]);
 });
 
+test("a refused list keeps its todos waiting, and discarding takes them along", async () => {
+  const newListId = "new-list" as Id<"todoLists">;
+  confirmOwner("marko");
+  answer = ({ args }) => {
+    if (args.clientId === newListId) {
+      throw new Error("Server error");
+    }
+  };
+  queueChange({
+    type: "createList",
+    listId: newListId,
+    title: "Trip",
+    kind: "regular",
+  });
+  queueChange(create("passport", newListId));
+  queueChange(rename("passport"));
+  queueChange(create("milk"));
+  await settle();
+
+  expect(calls.map(({ args }) => args.clientId)).toEqual([newListId, "milk"]);
+  expect(getQueue()).toMatchObject([
+    { type: "createList", error: "unexpected" },
+    { type: "create", todoId: "passport" },
+    { type: "rename", todoId: "passport" },
+  ]);
+
+  discardChange(getQueue()[0]);
+  expect(getQueue()).toEqual([]);
+});
+
 test("a note edited while it is sent is sent again, and a conflict keeps the text", async () => {
   confirmOwner("marko");
   const reply = Promise.withResolvers<void>();
@@ -190,7 +234,7 @@ test("a clear names the todos checked before it that are still waiting", async (
   confirmOwner("marko");
   unconfirmOwner();
   queueChange(check("milk"));
-  queueCompletedAction("clearCompleted", listId, []);
+  queueCompletedAction("clearCompleted", list, []);
   queueChange(check("eggs"));
   confirmOwner("marko");
   await settle();

@@ -29,6 +29,7 @@ import type * as queries_todoLists from "../queries/todoLists.js";
 import type * as queries_todoSections from "../queries/todoSections.js";
 import type * as queries_todos from "../queries/todos.js";
 import type * as shared_auth from "../shared/auth.js";
+import type * as shared_clientId from "../shared/clientId.js";
 import type * as shared_emailSignIn from "../shared/emailSignIn.js";
 import type * as shared_errors from "../shared/errors.js";
 import type * as shared_googleSignIn from "../shared/googleSignIn.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   "queries/todoSections": typeof queries_todoSections;
   "queries/todos": typeof queries_todos;
   "shared/auth": typeof shared_auth;
+  "shared/clientId": typeof shared_clientId;
   "shared/emailSignIn": typeof shared_emailSignIn;
   "shared/errors": typeof shared_errors;
   "shared/googleSignIn": typeof shared_googleSignIn;

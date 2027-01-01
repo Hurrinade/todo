@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
-import { createClientTodoId, normalizeSectionTitle } from "@convex/shared/todo";
-import { useConvexAuth, useMutation } from "convex/react";
+import { createClientId } from "@convex/shared/clientId";
+import { normalizeSectionTitle } from "@convex/shared/todo";
+import { useConvexAuth } from "convex/react";
 import { CircleSlash } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -27,7 +28,7 @@ import { useOfflineQuery, useT } from "@/hooks";
 import { translateAppError } from "@/i18n";
 import { queueChange } from "@/lib/todo-sync";
 import { cn } from "@/lib/utils";
-import { useNetworkStore, useTodoErrorStore } from "@/stores";
+import { useTodoErrorStore } from "@/stores";
 import type {
   TodoListItem,
   TodoListSummary,
@@ -38,7 +39,8 @@ import type {
 } from "@/types";
 import {
   createTodoTitleContent,
-  getTodoKey,
+  getStableId,
+  hasId,
   MAX_TODO_TITLE_LENGTH,
   parseNewRecipe,
 } from "@/utils";
@@ -54,20 +56,18 @@ export function TodoWorkspace({
   const listResult = useOfflineQuery(api.queries.todoLists.list, {});
   const lists = listResult ?? [];
 
-  const createSection = useMutation(api.mutations.todoSections.create);
   const navigate = useNavigate();
-
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
   const activeList = getActiveList(lists, activeListId);
-  const draft = activeList ? drafts[activeList._id] : undefined;
+  // Stays the same when the server gives a new list its ID.
+  const activeListKey = activeList && getStableId(activeList);
+  const draft = activeListKey ? drafts[activeListKey] : undefined;
 
   const errorMessage = useTodoErrorStore((state) => state.errorMessage);
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
-  const setErrorMessage = useTodoErrorStore((state) => state.setErrorMessage);
   const setUnknownErrorMessage = useTodoErrorStore(
     (state) => state.setUnknownErrorMessage,
   );
@@ -100,13 +100,13 @@ export function TodoWorkspace({
 
     const title = draft?.title.trim();
 
-    if (!activeList || !title) {
+    if (!activeList || !activeListKey || !title) {
       return false;
     }
 
     clearErrorMessage();
     const listId = activeList._id;
-    const todoId = createClientTodoId();
+    const todoId = createClientId<"todos">();
 
     if (activeList.kind === "recipe") {
       try {
@@ -122,7 +122,7 @@ export function TodoWorkspace({
       } catch (error) {
         setDrafts((prev) => ({
           ...prev,
-          [listId]: {
+          [activeListKey]: {
             title,
             error: translateAppError(error, t) ?? t.recipe.saveFailed,
           },
@@ -140,16 +140,16 @@ export function TodoWorkspace({
       return false;
     }
 
-    setDrafts((prev) => ({ ...prev, [listId]: undefined }));
+    setDrafts((prev) => ({ ...prev, [activeListKey]: undefined }));
     return true;
   };
 
   const handleNewTodoTitleChange = (title: string) => {
-    if (!activeList) {
+    if (!activeListKey) {
       return;
     }
 
-    setDrafts((prev) => ({ ...prev, [activeList._id]: { title } }));
+    setDrafts((prev) => ({ ...prev, [activeListKey]: { title } }));
     clearErrorMessage();
   };
 
@@ -157,7 +157,7 @@ export function TodoWorkspace({
     clearErrorMessage();
     queueChange({
       type: "setCompleted",
-      todoId: getTodoKey(todo),
+      todoId: getStableId(todo),
       todo,
       completed: !todo.isCompleted,
     });
@@ -165,26 +165,27 @@ export function TodoWorkspace({
 
   const handleDeleteTodo = (todo: TodoListItem) => {
     clearErrorMessage();
-    queueChange({ type: "remove", todoId: getTodoKey(todo), todo });
+    queueChange({ type: "remove", todoId: getStableId(todo), todo });
   };
 
-  const handleCreateSection = async (title: string) => {
-    if (!activeList || activeList.kind !== "sectioned") {
-      return;
-    }
-
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
+  const handleCreateSection = (title: string) => {
+    if (!activeList) {
+      return false;
     }
 
     clearErrorMessage();
 
     try {
-      await createSection({ listId: activeList._id, title });
+      queueChange({
+        type: "createSection",
+        listId: activeList._id,
+        sectionId: createClientId<"todoSections">(),
+        title: normalizeSectionTitle(title),
+      });
+      return true;
     } catch (error) {
       setUnknownErrorMessage(error);
-      throw error;
+      return false;
     }
   };
 
@@ -222,7 +223,7 @@ export function TodoWorkspace({
     clearErrorMessage();
     queueChange({
       type: "move",
-      todoId: getTodoKey(todo),
+      todoId: getStableId(todo),
       targetSectionId,
       targetIndex,
     });
@@ -236,8 +237,8 @@ export function TodoWorkspace({
     clearErrorMessage();
     queueChange({
       type: "reposition",
-      todoId: getTodoKey(todo),
-      anchorTodoId: getTodoKey(anchorTodo),
+      todoId: getStableId(todo),
+      anchorTodoId: getStableId(anchorTodo),
       placement,
     });
   };
@@ -255,7 +256,7 @@ export function TodoWorkspace({
       <SidebarProvider className="relative h-full min-h-0 bg-background supports-[height:100dvh]:min-h-0">
         <TodoListSidebar
           lists={lists}
-          activeListId={activeList?._id ?? null}
+          activeListKey={activeListKey}
           setActiveListId={onActiveListIdChange}
         />
 
@@ -299,7 +300,7 @@ type TodoWorkspaceContentProps = {
   errorMessage: string | null;
   createTodoError: string | null;
   newTodoTitle: string;
-  onCreateSection: (title: string) => Promise<void>;
+  onCreateSection: (title: string) => boolean;
   onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
   onDeleteTodo: (todo: TodoListItem) => void;
   onMoveTodo: (
@@ -360,7 +361,7 @@ function TodoWorkspaceContent({
         {activeList ? (
           <div className={cn("flex h-full min-h-0 flex-col")}>
             <TodoListHeader
-              key={activeList._id}
+              key={getStableId(activeList)}
               list={activeList}
               onDeleted={onListDeleted}
             />
@@ -372,7 +373,7 @@ function TodoWorkspaceContent({
                   .filter((list) => list.kind === "recipe")
                   .map((list) => (
                     <RecipeList
-                      key={list._id}
+                      key={getStableId(list)}
                       listId={list._id}
                       isActive={list._id === activeList._id}
                     />
@@ -390,7 +391,7 @@ function TodoWorkspaceContent({
                 ) : activeList.kind === "sectioned" ? (
                   <>
                     <TodoSectionedTaskList
-                      key={activeList._id}
+                      key={getStableId(activeList)}
                       sections={sections}
                       todos={todos}
                       onCreateSection={onCreateSection}
@@ -406,7 +407,7 @@ function TodoWorkspaceContent({
                   </>
                 ) : (
                   <TodoTaskList
-                    key={activeList._id}
+                    key={getStableId(activeList)}
                     list={activeList}
                     openTodos={todos}
                     scrollElement={viewport}
@@ -420,7 +421,7 @@ function TodoWorkspaceContent({
 
             <div className="sticky bottom-0 left-0 right-0 z-20 min-w-0 px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] pointer-fine:px-2 pointer-fine:pb-2">
               <TodoComposer
-                key={activeList._id}
+                key={getStableId(activeList)}
                 title={newTodoTitle}
                 createError={createTodoError}
                 variant={activeList.kind === "recipe" ? "recipe" : "todo"}
@@ -466,5 +467,5 @@ function getActiveList(
     return lists[0] ?? null;
   }
 
-  return lists.find((list) => list._id === activeListId) ?? lists[0] ?? null;
+  return lists.find((list) => hasId(list, activeListId)) ?? lists[0] ?? null;
 }

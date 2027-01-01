@@ -168,7 +168,6 @@ export const en = {
     createDescription:
       "Choose a title and the layout that fits this list best.",
     create: "Create list",
-    reconnectToCreate: "Reconnect to create a list.",
     emoji: "List emoji",
     loadingEmoji: "Loading emoji picker",
     name: "List name",

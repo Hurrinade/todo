@@ -14,7 +14,7 @@ import type {
   TodoDetailUnavailableProps,
   TodoDetailViewProps,
 } from "@/types";
-import { getTodoKey } from "@/utils";
+import { getStableId } from "@/utils";
 
 export default function TodoDetail() {
   const { detail, noteDrafts, onClose, presentation } =
@@ -41,7 +41,7 @@ export default function TodoDetail() {
     );
   }
 
-  const todoKey = getTodoKey(detail.todo);
+  const todoKey = getStableId(detail.todo);
   const viewProps = {
     detail,
     onClose,

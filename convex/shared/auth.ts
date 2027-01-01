@@ -2,6 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { components } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { resolveListId } from "./clientId";
 import { appError, notFoundError } from "./errors";
 
 type AuthContext = QueryCtx | MutationCtx;
@@ -90,13 +91,20 @@ export function getListMembership(
     .unique();
 }
 
+/**
+ * Returns the user's membership of a list, or throws when they cannot open it.
+ * Also takes the client ID of a list made offline. Use the returned `listId`
+ * from then on.
+ */
 export async function requireListAccess(
   ctx: AuthContext,
-  listId: Id<"todoLists">,
+  id: string,
   userId?: string,
 ) {
   const appUserId = userId ?? (await requireAppUserId(ctx));
-  const membership = await getListMembership(ctx, listId, appUserId);
+  const listId = await resolveListId(ctx, id);
+  const membership =
+    listId && (await getListMembership(ctx, listId, appUserId));
 
   if (!membership) {
     throw notFoundError("todoLists");

@@ -16,7 +16,7 @@ import {
 } from "@/lib/todo-sync";
 import type { TodoNoteContent, TodoNoteEditorProps } from "@/types";
 import { useOfflineStore } from "@/stores";
-import { getTodoKey } from "@/utils";
+import { getStableId } from "@/utils";
 
 const EMPTY_TODO_NOTE: TodoNoteContent = {
   type: "doc",
@@ -25,7 +25,7 @@ const EMPTY_TODO_NOTE: TodoNoteContent = {
 
 export function TodoNoteEditor({ todo, noteDrafts }: TodoNoteEditorProps) {
   const { description } = todo;
-  const todoId = getTodoKey(todo);
+  const todoId = getStableId(todo);
   const draft = useStore(noteDrafts, (state) => state[todoId]);
   const queued = useOfflineStore((state) =>
     findEdit(state.changes, "note", todoId),

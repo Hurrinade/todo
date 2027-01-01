@@ -1,4 +1,5 @@
-import { api } from "@convex/_generated/api";
+import { createClientId } from "@convex/shared/clientId";
+import { normalizeTodoTitle } from "@convex/shared/todo";
 import {
   KeyboardSensor,
   PointerActivationConstraints,
@@ -6,7 +7,6 @@ import {
 } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { useMutation } from "convex/react";
 import { ListChecks, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,8 +28,9 @@ import {
 import { useT } from "@/hooks";
 import { useModal } from "@/hooks/modals/use-modal";
 import { queueChange } from "@/lib/todo-sync";
-import { useNetworkStore, useTodoErrorStore } from "@/stores";
+import { useTodoErrorStore } from "@/stores";
 import type { CreateTodoListModalValues, TodoListSummary } from "@/types";
+import { getStableId } from "@/utils";
 
 // The entire button doubles as a drag handle. Click or Enter opens a list,
 // while a pointer move, touch hold or Space starts reordering.
@@ -50,31 +51,27 @@ const listSensors = [
 
 type TodoListSidebarProps = {
   lists: TodoListSummary[];
-  activeListId: TodoListSummary["_id"] | null;
+  activeListKey: string | null;
   setActiveListId: (listId: TodoListSummary["_id"] | null) => void;
 };
 
 export function TodoListSidebar({
   lists,
-  activeListId,
+  activeListKey,
   setActiveListId,
 }: TodoListSidebarProps) {
   const { openModal } = useModal();
   const { isMobile, setOpenMobile } = useSidebar();
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
 
-  const createList = useMutation(api.mutations.todoLists.create);
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
-  const setErrorMessage = useTodoErrorStore((state) => state.setErrorMessage);
   const setUnknownErrorMessage = useTodoErrorStore(
     (state) => state.setUnknownErrorMessage,
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [orderedLists, setOrderedLists] = useState(lists);
-  const [isLoading, setIsLoading] = useState(false);
   const isDraggingRef = useRef(false);
   const visibleLists = useMemo(() => {
     const normalizedSearchQuery = searchQuery.trim().toLowerCase();
@@ -95,44 +92,35 @@ export function TodoListSidebar({
     }
   }, [visibleLists]);
 
-  const handleCreateList = async ({
+  const handleCreateList = ({
     title,
     emoji,
     kind,
   }: CreateTodoListModalValues) => {
-    const normalizedTitle = title.trim();
+    const listId = createClientId<"todoLists">();
 
-    if (!normalizedTitle || isLoading) {
-      return false;
-    }
-
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return false;
-    }
-
-    setIsLoading(true);
     clearErrorMessage();
 
     try {
-      const listId = await createList({
-        title: normalizedTitle,
+      queueChange({
+        type: "createList",
+        listId,
+        title: normalizeTodoTitle(title),
         emoji,
         kind,
       });
-      setActiveListId(listId);
-
-      if (isMobile) {
-        setOpenMobile(false);
-      }
-
-      return true;
     } catch (error) {
       setUnknownErrorMessage(error);
       return false;
-    } finally {
-      setIsLoading(false);
     }
+
+    setActiveListId(listId);
+
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+
+    return true;
   };
 
   return (
@@ -148,7 +136,6 @@ export function TodoListSidebar({
               variant="ghost"
               size="icon-mobile"
               aria-label={t.lists.createTitle}
-              disabled={!isOnline || isLoading}
               onClick={() => {
                 openModal("createTodoList", {
                   onSubmit: handleCreateList,
@@ -238,9 +225,9 @@ export function TodoListSidebar({
                 <SidebarMenu className="@container">
                   {orderedLists.map((list, index) => (
                     <SortableTodoListSidebarItem
-                      key={list._id}
+                      key={getStableId(list)}
                       index={index}
-                      activeListId={activeListId}
+                      activeListKey={activeListKey}
                       setActiveListId={setActiveListId}
                       onSelect={() => {
                         if (isMobile) {
