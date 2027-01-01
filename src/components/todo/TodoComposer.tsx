@@ -11,8 +11,6 @@ import { MAX_TODO_TITLE_LENGTH } from "@/utils";
 type TodoComposerProps = {
   title: string;
   createError: string | null;
-  /** False while offline in a recipe list. Todos can always be added. */
-  canSubmit: boolean;
   onTitleChange: (title: string) => void;
   /** Returns whether the todo was submitted. */
   onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
@@ -36,7 +34,6 @@ const canPaste =
 export function TodoComposer({
   title,
   createError,
-  canSubmit,
   onTitleChange,
   onCreateTodo,
   onSubmitted,
@@ -113,11 +110,9 @@ export function TodoComposer({
         <Button
           type="submit"
           size="icon-mobile"
-          disabled={!canSubmit || !title.trim() || isTitleTooLong}
+          disabled={!title.trim() || isTitleTooLong}
           className="rounded-full disabled:bg-card disabled:text-muted-foreground disabled:opacity-100"
-          aria-label={
-            canSubmit ? submitLabel : t.composer.recipe.reconnectLabel
-          }
+          aria-label={submitLabel}
         >
           <Plus />
         </Button>

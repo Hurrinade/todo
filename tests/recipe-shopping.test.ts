@@ -217,3 +217,121 @@ test("editing a recipe keeps its categories unless they are changed", async () =
   });
   expect(await getCategories()).toEqual(["vegetarian"]);
 });
+
+// Changes made offline arrive late, when others may have changed things too.
+test("a late clear spares todos someone else checked after it was asked for", async () => {
+  const { t, cook, shoppingListId } = await setup();
+  const hour = 60 * 60 * 1000;
+  const requestedAt = Date.now() - 3 * hour;
+  const addCompleted = (completedAt: number, clientId?: string) =>
+    t.run((ctx) =>
+      ctx.db.insert("todos", {
+        listId: shoppingListId,
+        title: { type: "doc", content: [] },
+        isCompleted: true,
+        completedAt,
+        clientId,
+        order: 0,
+        updatedAt: 0,
+      }),
+    );
+  const clientId = `new-${crypto.randomUUID()}`;
+  await addCompleted(requestedAt - hour);
+  // Checked offline before the clear, but it only reached the server now.
+  await addCompleted(Date.now(), clientId);
+  const checkedByGuest = await addCompleted(requestedAt + hour);
+
+  await cook.client.mutation(api.mutations.todos.clearCompleted, {
+    listId: shoppingListId,
+    requestedAt,
+    todoIds: [clientId],
+  });
+
+  const left = await t.run((ctx) =>
+    ctx.db
+      .query("todos")
+      .withIndex("by_list_id_completed_and_order", (q) =>
+        q.eq("listId", shoppingListId),
+      )
+      .collect(),
+  );
+  expect(left.map(({ _id }) => _id)).toEqual([checkedByGuest]);
+});
+
+test("a late recipe edit never overwrites someone else's", async () => {
+  const { t, cook, guest, recipeId, todoId } = await setup();
+  const base = { ingredients: [RICE, "1 onion"], steps: [] };
+  const mine = { ingredients: [RICE], steps: ["Mine."] };
+  const save = (client: typeof cook.client, steps: string[]) =>
+    client.mutation(api.mutations.recipes.updateContent, {
+      ...mine,
+      todoId,
+      steps,
+      expected: base,
+    });
+  const getSteps = () =>
+    t.run(async (ctx) => (await ctx.db.get(recipeId))?.steps);
+
+  await save(guest.client, ["Theirs."]);
+  await expect(save(cook.client, ["Mine."])).rejects.toThrow(
+    "This recipe has changed.",
+  );
+  expect(await getSteps()).toEqual(["Theirs."]);
+
+  // Sending the same edit again after a lost answer is fine.
+  await save(guest.client, ["Theirs."]);
+  expect(await getSteps()).toEqual(["Theirs."]);
+});
+
+test("a recipe made offline syncs once, and its shopping items survive changes", async () => {
+  const { t, cook, guest, recipeListId, shoppingListId } = await setup();
+  const clientId = `new-${crypto.randomUUID()}`;
+  const create = (client: typeof cook.client) =>
+    client.mutation(api.mutations.recipes.create, {
+      listId: recipeListId,
+      text: "Risotto",
+      clientId,
+    });
+  const { todoId } = await create(cook.client);
+  expect((await create(cook.client)).todoId).toBe(todoId);
+
+  await cook.client.mutation(api.mutations.recipes.updateContent, {
+    todoId: clientId,
+    ingredients: [RICE],
+    steps: [],
+    expected: { ingredients: [], steps: [] },
+  });
+  const addLine = (ingredient: string, id: string) =>
+    cook.client.mutation(api.mutations.todos.createFromRecipe, {
+      recipeId: clientId,
+      ingredient,
+      listId: shoppingListId,
+      title: ingredient,
+      clientId: id,
+    });
+  const linkedId = `new-${crypto.randomUUID()}`;
+  const linked = await addLine(RICE, linkedId);
+  expect(await addLine(RICE, linkedId)).toBe(linked);
+  expect(
+    await cook.client.query(api.queries.recipes.shoppingLinks, {
+      recipeId: clientId,
+    }),
+  ).toMatchObject([{ todoId: linked, ingredient: RICE }]);
+
+  // The line is no longer in the recipe, but it is still needed.
+  const unlinked = await addLine("saffron", `new-${crypto.randomUUID()}`);
+  expect(
+    await t.run(async (ctx) => (await ctx.db.get(unlinked))?.fromRecipe),
+  ).toBeNull();
+
+  // A client ID gives nobody access to a list they are not on.
+  await expect(
+    guest.client.mutation(api.mutations.todos.createFromRecipe, {
+      recipeId: clientId,
+      ingredient: RICE,
+      listId: recipeListId,
+      title: RICE,
+      clientId: linkedId,
+    }),
+  ).rejects.toThrow("Todo list was not found.");
+});

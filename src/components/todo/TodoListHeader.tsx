@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { normalizeTodoTitle } from "@convex/shared/todo";
 import { useMutation } from "convex/react";
 import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { useT, useModal } from "@/hooks";
+import { queueChange } from "@/lib/todo-sync";
 import { useNetworkStore, useTodoErrorStore } from "@/stores";
 import type { TodoListSummary } from "@/types";
 
@@ -31,85 +33,42 @@ export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
   const [listTitleDraft, setListTitleDraft] = useState<string | null>(null);
-  const [listEmojiDraft, setListEmojiDraft] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const renameList = useMutation(api.mutations.todoLists.rename);
-  const updateListEmoji = useMutation(api.mutations.todoLists.updateEmoji);
 
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
-  const setErrorMessage = useTodoErrorStore((state) => state.setErrorMessage);
   const setUnknownErrorMessage = useTodoErrorStore(
     (state) => state.setUnknownErrorMessage,
   );
 
-  const handleRenameList = async () => {
-    if (isLoading) {
+  const handleRenameList = () => {
+    const title = listTitleDraft?.trim();
+
+    setListTitleDraft(null);
+
+    if (!title || title === list.title) {
       return;
     }
 
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      setListTitleDraft(null);
-      return;
-    }
-
-    if (!normalizedDraftTitle) {
-      setListTitleDraft(null);
-      return;
-    }
-
-    if (normalizedDraftTitle === normalizedActiveListTitle) {
-      setListTitleDraft(null);
-      return;
-    }
-
-    setIsLoading(true);
     clearErrorMessage();
 
     try {
-      await renameList({ listId: list._id, title: normalizedDraftTitle });
-      setListTitleDraft(null);
+      queueChange({
+        type: "renameList",
+        listId: list._id,
+        title: normalizeTodoTitle(title),
+      });
     } catch (error) {
       setUnknownErrorMessage(error);
-    } finally {
-      setIsLoading(false);
     }
   };
 
-  const handleUpdateListEmoji = async (emoji: string) => {
-    if (isLoading) {
-      return;
-    }
+  const handleEmojiChange = (emoji: string) => {
+    const nextEmoji = emoji.trim();
 
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      setListEmojiDraft(null);
-      return;
-    }
-
-    const normalizedEmoji = emoji.trim();
-
-    setListEmojiDraft(normalizedEmoji);
-
-    if (normalizedEmoji === normalizedActiveListEmoji) {
-      setListEmojiDraft(null);
-      return;
-    }
-
-    setIsLoading(true);
-    clearErrorMessage();
-
-    try {
-      await updateListEmoji({ listId: list._id, emoji: normalizedEmoji });
-      setListEmojiDraft(null);
-    } catch (error) {
-      setListEmojiDraft(null);
-      setUnknownErrorMessage(error);
-    } finally {
-      setIsLoading(false);
+    if (nextEmoji !== (list.emoji ?? "")) {
+      clearErrorMessage();
+      queueChange({ type: "setListEmoji", listId: list._id, emoji: nextEmoji });
     }
   };
 
@@ -134,23 +93,14 @@ export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
     });
   };
 
-  const visibleListTitle = listTitleDraft ?? list.title;
-  const visibleListEmoji = listEmojiDraft ?? list.emoji ?? "";
-  const normalizedDraftTitle = visibleListTitle.trim();
-  const normalizedActiveListTitle = list.title.trim();
-  const normalizedActiveListEmoji = list.emoji?.trim() ?? "";
-
   return (
     <header className="@container/header flex h-13 shrink-0 items-center border-b bg-card/55 px-1.5 pointer-fine:px-2">
       <TodoSidebarToggle placement="floating" />
 
       <TodoListEmojiPicker
-        value={visibleListEmoji}
+        value={list.emoji}
         ariaLabel={t.lists.emoji}
-        onEmojiChange={(emoji) => {
-          void handleUpdateListEmoji(emoji);
-        }}
-        disabled={!isOnline || isLoading}
+        onEmojiChange={handleEmojiChange}
         className="border-none bg-transparent shadow-none dark:bg-transparent pointer-fine:size-8"
       />
 
@@ -164,8 +114,7 @@ export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
         <Input
           ref={titleRef}
           aria-label={t.lists.name}
-          value={visibleListTitle}
-          disabled={!isOnline || isLoading}
+          value={listTitleDraft ?? list.title}
           onBlur={handleRenameList}
           onChange={(event) => {
             const title = event.target.value;
@@ -210,7 +159,6 @@ export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
             type="button"
             variant="ghost"
             size="mobile"
-            disabled={!isOnline || isLoading}
             className="justify-start"
             onClick={() => {
               setMenuOpen(false);

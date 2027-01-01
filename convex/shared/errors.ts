@@ -39,6 +39,7 @@ export const APP_ERROR_KEYS = [
   "recipeTooManyLines",
   "recipeMinutesInvalid",
   "recipeImporting",
+  "recipeChanged",
 ] as const;
 
 export type AppErrorKey = (typeof APP_ERROR_KEYS)[number];

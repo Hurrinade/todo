@@ -1,20 +1,24 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { createTodoTitleContent } from "@convex/shared/todo";
 import { getOrderBetween, ORDER_STEP } from "@convex/shared/todoOrder";
 import type { OptimisticLocalStore } from "convex/browser";
 import { getFunctionName } from "convex/server";
 
 import type {
+  RecipeListItem,
   StoredResults,
   TodoChange,
+  TodoChangeOf,
   TodoDetail,
   TodoListItem,
+  TodoListSummary,
   TodoNoteContent,
 } from "@/types";
 
 // Applies queued changes to the last known query results, so the app shows them
 // before the server has them. Each one mirrors the matching mutation in
-// convex/mutations/todos.ts and does nothing once the results include it.
+// convex/mutations and does nothing once the results include it.
 // Regular lists load listOpen and listCompleted. Sectioned lists load
 // listSectioned, where checked todos keep their place. Ordering uses the same
 // sparse helpers as the server.
@@ -87,8 +91,15 @@ export function getCompletedTodos(
   results: StoredResults,
   listId: Id<"todoLists">,
 ) {
+  return getLoadedCompletedTodos(createLocalStore(results), listId);
+}
+
+function getLoadedCompletedTodos(
+  localStore: OptimisticLocalStore,
+  listId: Id<"todoLists">,
+) {
   return (
-    createLocalStore(results).getQuery(
+    localStore.getQuery(
       api.queries.todos.listCompleted,
       completedArgs({ listId }),
     )?.page ?? []
@@ -129,15 +140,15 @@ export function findTodoDetail(
   };
 }
 
-/** The note of a todo in the given results, wherever it is loaded. */
-export function findNote(results: StoredResults, todoId: string) {
-  const detail =
+/** Like findTodoDetail, but also finds recipes and todos opened before. */
+export function findOpenedDetail(results: StoredResults, todoId: string) {
+  return (
     findTodoDetail(results, todoId) ??
     createLocalStore(results)
       .getAllQueries(api.queries.todos.get)
-      .find(({ value }) => value && isTodo(value.todo, todoId))?.value;
-
-  return detail?.todo.description;
+      .find(({ value }) => value && isTodo(value.todo, todoId))?.value ??
+    undefined
+  );
 }
 
 function applyChange(localStore: OptimisticLocalStore, change: TodoChange) {
@@ -163,18 +174,46 @@ function applyChange(localStore: OptimisticLocalStore, change: TodoChange) {
     case "move":
       moveTodo(localStore, change);
       break;
+    case "createRecipe":
+      createRecipe(localStore, change);
+      break;
+    case "recipe":
+      editRecipe(localStore, change);
+      break;
+    case "clearCompleted":
+      clearCompleted(localStore, change);
+      break;
+    case "uncheckCompleted":
+      uncheckCompleted(localStore, change);
+      break;
+    case "renameList":
+      updateList(localStore, change.listId, { title: change.title });
+      break;
+    case "setListEmoji":
+      updateList(localStore, change.listId, {
+        emoji: change.emoji || undefined,
+      });
+      break;
+    case "reorderLists":
+      reorderLists(localStore, change);
+      break;
+    case "renameSection":
+      renameSection(localStore, change);
+      break;
+    case "reorderSections":
+      reorderSections(localStore, change);
+      break;
   }
 }
 
-type ChangeOf<Type extends TodoChange["type"]> = Extract<
-  TodoChange,
-  { type: Type }
->;
-
 function createTodo(
   localStore: OptimisticLocalStore,
-  { todoId, listId, title }: ChangeOf<"create">,
+  { todoId, listId, title, fromRecipe }: TodoChangeOf<"create">,
 ) {
+  if (fromRecipe) {
+    addShoppingLink(localStore, { todoId, listId, ...fromRecipe });
+  }
+
   if (findLoadedTodo(localStore, todoId)) {
     return;
   }
@@ -208,7 +247,7 @@ function createTodo(
 
 function setCompleted(
   localStore: OptimisticLocalStore,
-  { todoId, todo: savedTodo, completed }: ChangeOf<"setCompleted">,
+  { todoId, todo: savedTodo, completed }: TodoChangeOf<"setCompleted">,
 ) {
   const loadedTodo = findLoadedTodo(localStore, todoId);
   const todo = loadedTodo ?? savedTodo;
@@ -243,14 +282,14 @@ function setCompleted(
     updateCompletedTodos(localStore, todo.listId, (todos) =>
       todos.filter(({ _id }) => _id !== todo._id),
     );
-    updateOpenTodos(localStore, todo.listId, (todos) => {
-      const lastTodo = todos.at(-1);
+    updateOpenTodos(localStore, todo.listId, (todos) => [
+      ...todos,
+      { ...nextTodo, order: getEndOrder(todos) },
+    ]);
+  }
 
-      return [
-        ...todos,
-        { ...nextTodo, order: lastTodo ? lastTodo.order + ORDER_STEP : 0 },
-      ];
-    });
+  if (completed) {
+    removeShoppingLinks(localStore, todo._id);
   }
 
   updateTodoDetail(localStore, todoId, (detail) => ({
@@ -267,30 +306,43 @@ function setCompleted(
 
 function removeTodo(
   localStore: OptimisticLocalStore,
-  { todoId, todo: savedTodo }: ChangeOf<"remove">,
+  { todoId, todo: savedTodo }: TodoChangeOf<"remove">,
 ) {
-  const todo = findLoadedTodo(localStore, todoId);
+  const todo =
+    findLoadedTodo(localStore, todoId) ??
+    // A completed todo may only be in a page that is not loaded here.
+    (savedTodo?.isCompleted ? savedTodo : undefined);
+  const removed = todo ?? findRecipe(localStore, todoId);
 
-  // A completed todo may only be in a page that is not loaded here.
-  if (!todo && !savedTodo.isCompleted) {
+  if (!removed) {
     return;
   }
 
-  const { listId, isCompleted } = todo ?? savedTodo;
-
-  updateListTodos(localStore, listId, (todos) =>
+  updateListTodos(localStore, removed.listId, (todos) =>
     todos.filter((current) => !isTodo(current, todoId)),
   );
+  updateRecipes(localStore, removed.listId, (recipes) =>
+    recipes.filter((current) => !isTodo(current, todoId)),
+  );
+  removeShoppingLinks(localStore, removed._id);
   updateListStats(
     localStore,
-    listId,
-    isCompleted ? { completed: -1 } : { open: -1 },
+    removed.listId,
+    todo?.isCompleted ? { completed: -1 } : { open: -1 },
   );
+
+  for (const { args, value } of localStore.getAllQueries(
+    api.queries.todos.get,
+  )) {
+    if (value && isTodo(value.todo, todoId)) {
+      localStore.setQuery(api.queries.todos.get, args, null);
+    }
+  }
 }
 
 function renameTodo(
   localStore: OptimisticLocalStore,
-  { todoId, title }: ChangeOf<"rename">,
+  { todoId, title }: TodoChangeOf<"rename">,
 ) {
   const todo = findLoadedTodo(localStore, todoId);
 
@@ -302,18 +354,14 @@ function renameTodo(
     );
   }
 
-  for (const { args, value } of localStore.getAllQueries(
-    api.queries.recipes.list,
-  )) {
-    if (value?.some(({ _id }) => _id === todoId)) {
-      localStore.setQuery(
-        api.queries.recipes.list,
-        args,
-        value.map((recipe) =>
-          recipe._id === todoId ? { ...recipe, title } : recipe,
-        ),
-      );
-    }
+  const recipe = findRecipe(localStore, todoId);
+
+  if (recipe) {
+    updateRecipes(localStore, recipe.listId, (recipes) =>
+      recipes.map((current) =>
+        current._id === recipe._id ? { ...current, title } : current,
+      ),
+    );
   }
 
   updateTodoDetail(localStore, todoId, (detail) => ({ ...detail, title }));
@@ -321,7 +369,7 @@ function renameTodo(
 
 function setNote(
   localStore: OptimisticLocalStore,
-  { todoId, value: description }: ChangeOf<"note">,
+  { todoId, value: description }: TodoChangeOf<"note">,
 ) {
   const todo = findLoadedTodo(localStore, todoId);
 
@@ -344,7 +392,7 @@ function setNote(
 
 function repositionTodo(
   localStore: OptimisticLocalStore,
-  { todoId, anchorTodoId, placement }: ChangeOf<"reposition">,
+  { todoId, anchorTodoId, placement }: TodoChangeOf<"reposition">,
 ) {
   const todo = findLoadedTodo(localStore, todoId);
 
@@ -375,7 +423,7 @@ function repositionTodo(
 
 function moveTodo(
   localStore: OptimisticLocalStore,
-  { todoId, targetSectionId, targetIndex }: ChangeOf<"move">,
+  { todoId, targetSectionId, targetIndex }: TodoChangeOf<"move">,
 ) {
   const todo = findLoadedTodo(localStore, todoId);
 
@@ -398,6 +446,228 @@ function moveTodo(
       current._id === todo._id ? movedTodo : current,
     );
   });
+}
+
+function createRecipe(
+  localStore: OptimisticLocalStore,
+  { todoId, listId, title, sourceUrl }: TodoChangeOf<"createRecipe">,
+) {
+  const now = Date.now();
+  const recipe = {
+    status: sourceUrl ? ("importing" as const) : ("ready" as const),
+    sourceUrl,
+    totalMinutes: undefined,
+    servings: undefined,
+    categories: undefined,
+    imageUrl: null,
+  };
+  const todo = {
+    _id: todoId as Id<"todos">,
+    clientId: todoId,
+    listId,
+    title: createTodoTitleContent(title),
+  };
+
+  if (!findRecipe(localStore, todoId)) {
+    // Recipe lists show the newest first.
+    updateRecipes(localStore, listId, (recipes) => [
+      { ...todo, recipe: { ...recipe, photoUrl: null } },
+      ...recipes,
+    ]);
+    updateListStats(localStore, listId, { open: 1 });
+  }
+
+  const list = findList(localStore, listId);
+
+  if (list && !localStore.getQuery(api.queries.todos.get, { todoId })) {
+    localStore.setQuery(
+      api.queries.todos.get,
+      { todoId },
+      {
+        todo: {
+          ...todo,
+          _creationTime: now,
+          isCompleted: false,
+          order: 0,
+          updatedAt: now,
+        },
+        list: { _id: list._id, title: list.title, emoji: list.emoji },
+        recipe: {
+          ...recipe,
+          // The server finds a recipe by the client ID of its todo too.
+          _id: todoId as Id<"recipes">,
+          importError: undefined,
+          importedAt: undefined,
+          ingredients: [],
+          steps: [],
+        },
+      },
+    );
+  }
+}
+
+function editRecipe(
+  localStore: OptimisticLocalStore,
+  { todoId, value: { categories, ...content } }: TodoChangeOf<"recipe">,
+) {
+  const item = findRecipe(localStore, todoId);
+
+  if (item) {
+    const { totalMinutes, servings } = content;
+
+    updateRecipes(localStore, item.listId, (recipes) =>
+      recipes.map((current) =>
+        current._id === item._id && current.recipe
+          ? {
+              ...current,
+              recipe: {
+                ...current.recipe,
+                totalMinutes,
+                servings,
+                categories: categories ?? current.recipe.categories,
+                status: "ready",
+              },
+            }
+          : current,
+      ),
+    );
+  }
+
+  for (const { args, value } of localStore.getAllQueries(
+    api.queries.todos.get,
+  )) {
+    if (value?.recipe && isTodo(value.todo, todoId)) {
+      localStore.setQuery(api.queries.todos.get, args, {
+        ...value,
+        recipe: {
+          ...value.recipe,
+          ...content,
+          categories: categories ?? value.recipe.categories,
+          status: "ready",
+          importError: undefined,
+        },
+      });
+    }
+  }
+}
+
+function clearCompleted(
+  localStore: OptimisticLocalStore,
+  { listId }: TodoChangeOf<"clearCompleted">,
+) {
+  updateSectionedTodos(localStore, listId, (todos) =>
+    todos.filter((todo) => !todo.isCompleted),
+  );
+  updateCompletedTodos(localStore, listId, () => []);
+  updateList(localStore, listId, { completedTodoCount: 0 });
+}
+
+function uncheckCompleted(
+  localStore: OptimisticLocalStore,
+  { listId, todos: savedTodos }: TodoChangeOf<"uncheckCompleted">,
+) {
+  const reopen = (todo: TodoListItem): TodoListItem => ({
+    ...todo,
+    isCompleted: false,
+    completedAt: undefined,
+  });
+  const completedTodos = [
+    ...getLoadedCompletedTodos(localStore, listId),
+    ...savedTodos,
+  ].toSorted(
+    (first, second) => (first.completedAt ?? 0) - (second.completedAt ?? 0),
+  );
+  const list = findList(localStore, listId);
+
+  updateSectionedTodos(localStore, listId, (todos) => todos.map(reopen));
+  // Regular lists put them last, in the order they were completed.
+  updateOpenTodos(localStore, listId, (todos) => {
+    const nextTodos = [...todos];
+
+    for (const todo of completedTodos) {
+      if (!nextTodos.some(({ _id }) => _id === todo._id)) {
+        nextTodos.push({ ...reopen(todo), order: getEndOrder(nextTodos) });
+      }
+    }
+
+    return nextTodos;
+  });
+  updateCompletedTodos(localStore, listId, () => []);
+
+  if (list) {
+    updateList(localStore, listId, {
+      openTodoCount: list.openTodoCount + list.completedTodoCount,
+      completedTodoCount: 0,
+    });
+  }
+}
+
+function reorderLists(
+  localStore: OptimisticLocalStore,
+  { listIds }: TodoChangeOf<"reorderLists">,
+) {
+  const lists = localStore.getQuery(api.queries.todoLists.list, {});
+
+  if (lists) {
+    localStore.setQuery(
+      api.queries.todoLists.list,
+      {},
+      sortByIds(lists, listIds),
+    );
+  }
+}
+
+function renameSection(
+  localStore: OptimisticLocalStore,
+  { listId, sectionId, title }: TodoChangeOf<"renameSection">,
+) {
+  const sections = localStore.getQuery(api.queries.todoSections.list, {
+    listId,
+  });
+
+  if (sections) {
+    localStore.setQuery(
+      api.queries.todoSections.list,
+      { listId },
+      sections.map((section) =>
+        section._id === sectionId ? { ...section, title } : section,
+      ),
+    );
+  }
+}
+
+function reorderSections(
+  localStore: OptimisticLocalStore,
+  { listId, sectionIds }: TodoChangeOf<"reorderSections">,
+) {
+  const sections = localStore.getQuery(api.queries.todoSections.list, {
+    listId,
+  });
+
+  if (sections) {
+    localStore.setQuery(
+      api.queries.todoSections.list,
+      { listId },
+      sortByIds(sections, sectionIds),
+    );
+  }
+}
+
+/** Sorts by the given IDs. Items made after the reorder stay last. */
+function sortByIds<Item extends { _id: string }>(items: Item[], ids: string[]) {
+  const positions = new Map(ids.map((id, index) => [id, index]));
+  const getPosition = ({ _id }: Item) => positions.get(_id) ?? ids.length;
+
+  return items.toSorted(
+    (first, second) => getPosition(first) - getPosition(second),
+  );
+}
+
+/** The order that puts a todo last in an ordered bucket. */
+function getEndOrder(todos: TodoListItem[]) {
+  const lastTodo = todos.at(-1);
+
+  return lastTodo ? lastTodo.order + ORDER_STEP : 0;
 }
 
 /**
@@ -432,6 +702,88 @@ function findLoadedTodo(localStore: OptimisticLocalStore, todoId: string) {
   }
 
   return null;
+}
+
+function findRecipe(localStore: OptimisticLocalStore, todoId: string) {
+  return localStore
+    .getAllQueries(api.queries.recipes.list)
+    .flatMap(({ value }) => value ?? [])
+    .find((recipe) => isTodo(recipe, todoId));
+}
+
+function findList(
+  localStore: OptimisticLocalStore,
+  listId: TodoListSummary["_id"],
+) {
+  return localStore
+    .getQuery(api.queries.todoLists.list, {})
+    ?.find(({ _id }) => _id === listId);
+}
+
+function updateRecipes(
+  localStore: OptimisticLocalStore,
+  listId: TodoListSummary["_id"],
+  update: (recipes: RecipeListItem[]) => RecipeListItem[],
+) {
+  const recipes = localStore.getQuery(api.queries.recipes.list, { listId });
+
+  if (recipes) {
+    localStore.setQuery(api.queries.recipes.list, { listId }, update(recipes));
+  }
+}
+
+/** Marks a recipe line as being on a shopping list. */
+function addShoppingLink(
+  localStore: OptimisticLocalStore,
+  {
+    todoId,
+    listId,
+    recipeId,
+    ingredient,
+  }: {
+    todoId: string;
+    listId: TodoListSummary["_id"];
+    recipeId: string;
+    ingredient: string;
+  },
+) {
+  const list = findList(localStore, listId);
+  const links =
+    localStore.getQuery(api.queries.recipes.shoppingLinks, { recipeId }) ?? [];
+
+  if (
+    list &&
+    !links.some(
+      (link) => link.ingredient === ingredient && link.list._id === listId,
+    )
+  ) {
+    localStore.setQuery(api.queries.recipes.shoppingLinks, { recipeId }, [
+      ...links,
+      {
+        todoId: todoId as Id<"todos">,
+        ingredient,
+        list: { _id: list._id, title: list.title, emoji: list.emoji },
+      },
+    ]);
+  }
+}
+
+/** Frees the recipe line of a todo that was checked or deleted. */
+function removeShoppingLinks(
+  localStore: OptimisticLocalStore,
+  todoId: Id<"todos">,
+) {
+  for (const { args, value } of localStore.getAllQueries(
+    api.queries.recipes.shoppingLinks,
+  )) {
+    if (value?.some((link) => link.todoId === todoId)) {
+      localStore.setQuery(
+        api.queries.recipes.shoppingLinks,
+        args,
+        value.filter((link) => link.todoId !== todoId),
+      );
+    }
+  }
 }
 
 /** Applies the same update to every loaded todo query of a list. */
@@ -550,26 +902,33 @@ function updateListStats(
   listId: TodoListItem["listId"],
   delta: { open?: number; completed?: number },
 ) {
+  const list = findList(localStore, listId);
+
+  if (list) {
+    updateList(localStore, listId, {
+      openTodoCount: Math.max(0, list.openTodoCount + (delta.open ?? 0)),
+      completedTodoCount: Math.max(
+        0,
+        list.completedTodoCount + (delta.completed ?? 0),
+      ),
+    });
+  }
+}
+
+function updateList(
+  localStore: OptimisticLocalStore,
+  listId: TodoListSummary["_id"],
+  update: Partial<TodoListSummary>,
+) {
   const lists = localStore.getQuery(api.queries.todoLists.list, {});
 
-  if (!lists) {
-    return;
+  if (lists) {
+    localStore.setQuery(
+      api.queries.todoLists.list,
+      {},
+      lists.map((list) =>
+        list._id === listId ? { ...list, ...update } : list,
+      ),
+    );
   }
-
-  localStore.setQuery(
-    api.queries.todoLists.list,
-    {},
-    lists.map((list) =>
-      list._id === listId
-        ? {
-            ...list,
-            openTodoCount: Math.max(0, list.openTodoCount + (delta.open ?? 0)),
-            completedTodoCount: Math.max(
-              0,
-              list.completedTodoCount + (delta.completed ?? 0),
-            ),
-          }
-        : list,
-    ),
-  );
 }

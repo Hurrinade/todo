@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useT } from "@/hooks";
 import { useModal } from "@/hooks/modals/use-modal";
+import { queueChange } from "@/lib/todo-sync";
 import { useNetworkStore, useTodoErrorStore } from "@/stores";
 import type { CreateTodoListModalValues, TodoListSummary } from "@/types";
 
@@ -64,7 +65,6 @@ export function TodoListSidebar({
   const t = useT();
 
   const createList = useMutation(api.mutations.todoLists.create);
-  const reorderLists = useMutation(api.mutations.todoLists.reorder);
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
@@ -87,7 +87,7 @@ export function TodoListSidebar({
       list.title.toLowerCase().includes(normalizedSearchQuery),
     );
   }, [lists, searchQuery]);
-  const isReorderEnabled = isOnline && searchQuery.trim().length === 0;
+  const isReorderEnabled = searchQuery.trim().length === 0;
 
   useEffect(() => {
     if (!isDraggingRef.current) {
@@ -132,22 +132,6 @@ export function TodoListSidebar({
       return false;
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleReorderLists = async (listIds: TodoListSummary["_id"][]) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
-    clearErrorMessage();
-
-    try {
-      await reorderLists({ listIds });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-      throw error;
     }
   };
 
@@ -244,10 +228,10 @@ export function TodoListSidebar({
                   nextLists.splice(index, 0, movedList);
                   setOrderedLists(nextLists);
 
-                  void handleReorderLists(
-                    nextLists.map((list) => list._id),
-                  ).catch(() => {
-                    setOrderedLists(visibleLists);
+                  clearErrorMessage();
+                  queueChange({
+                    type: "reorderLists",
+                    listIds: nextLists.map((list) => list._id),
                   });
                 }}
               >

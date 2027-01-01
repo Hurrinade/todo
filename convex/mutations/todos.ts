@@ -1,11 +1,21 @@
-import { compareValues, v } from "convex/values";
+import { compareValues, v, type ObjectType } from "convex/values";
 
 import { internalMutation, mutation } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { requireAppUserId, requireListAccess } from "../shared/auth";
+import {
+  getListMembership,
+  requireAppUserId,
+  requireListAccess,
+} from "../shared/auth";
 import { appError, notFoundError, requireId } from "../shared/errors";
-import { findTodo, getTodoRecord, requireTodo } from "../shared/todoRecord";
+import {
+  findCreatedTodo,
+  findRecipe,
+  findTodo,
+  getTodoRecord,
+  requireTodo,
+} from "../shared/todoRecord";
 import { deleteRecipeForTodo } from "../system/recipes";
 import { processCompletedTodos } from "../system/todoBatches";
 import { updateTodoListStats } from "../shared/todoListStats";
@@ -22,7 +32,6 @@ import {
   MAX_TODOS_PER_BATCH,
   normalizeTodoDescription,
   normalizeTodoTitleContent,
-  requireClientTodoId,
   todoNoteContentValidator,
   todoTitleContentValidator,
 } from "../shared/todo";
@@ -39,14 +48,10 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const saved = await findCreatedTodo(ctx, userId, args.clientId);
 
-    if (args.clientId !== undefined) {
-      const existing = await findTodo(ctx, requireClientTodoId(args.clientId));
-
-      if (existing) {
-        await requireListAccess(ctx, existing.listId, userId);
-        return existing._id;
-      }
+    if (saved) {
+      return saved._id;
     }
 
     const [todoId] = await createTodosForUser(ctx, userId, [args]);
@@ -58,51 +63,60 @@ export const create = mutation({
 // Adds a recipe ingredient to a regular or sectioned list, linked back to its
 // recipe line. `title` is the line at the cook's serving count. When the line
 // is already open in that list, returns that todo so a double tap adds it once.
+// An item added offline can arrive after its line or recipe is gone. It is
+// still needed from the shop, so it is then added without the link.
 export const createFromRecipe = mutation({
   args: {
-    recipeId: v.id("recipes"),
+    // Also takes the client ID of the todo of a recipe made offline.
+    recipeId: v.string(),
     ingredient: v.string(),
     listId: v.id("todoLists"),
     title: v.string(),
+    clientId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    const recipe = await ctx.db.get(args.recipeId);
+    const saved = await findCreatedTodo(ctx, userId, args.clientId);
 
-    if (!recipe) {
-      throw notFoundError("recipes");
+    if (saved) {
+      return saved._id;
     }
 
     // Check the target list before looking for an existing link, so the
     // answer never reveals what is on a list the caller cannot open.
-    await requireListAccess(ctx, recipe.listId, userId);
     await requireListAccess(ctx, args.listId, userId);
+    const recipe = await findRecipe(ctx, args.recipeId);
+    const canLink =
+      recipe !== null &&
+      recipe.ingredients.includes(args.ingredient) &&
+      (await getListMembership(ctx, recipe.listId, userId)) !== null;
 
-    if (!recipe.ingredients.includes(args.ingredient)) {
-      throw appError("invalid_input", "This line is not in the recipe.");
-    }
+    if (canLink) {
+      const linkedTodos = await ctx.db
+        .query("todos")
+        .withIndex("by_from_recipe_and_completed", (q) =>
+          q.eq("fromRecipe.recipeId", recipe._id).eq("isCompleted", false),
+        )
+        .collect();
+      const existing = linkedTodos.find(
+        (todo) =>
+          todo.listId === args.listId &&
+          todo.fromRecipe?.ingredient === args.ingredient,
+      );
 
-    const linkedTodos = await ctx.db
-      .query("todos")
-      .withIndex("by_from_recipe_and_completed", (q) =>
-        q.eq("fromRecipe.recipeId", recipe._id).eq("isCompleted", false),
-      )
-      .collect();
-    const existing = linkedTodos.find(
-      (todo) =>
-        todo.listId === args.listId &&
-        todo.fromRecipe?.ingredient === args.ingredient,
-    );
-
-    if (existing) {
-      return existing._id;
+      if (existing) {
+        return existing._id;
+      }
     }
 
     const [todoId] = await createTodosForUser(ctx, userId, [
       {
         listId: args.listId,
         title: createTodoTitleContent(args.title),
-        fromRecipe: { recipeId: recipe._id, ingredient: args.ingredient },
+        fromRecipe: canLink
+          ? { recipeId: recipe._id, ingredient: args.ingredient }
+          : undefined,
+        clientId: args.clientId,
       },
     ]);
 
@@ -412,39 +426,66 @@ export const moveToSectionEndForUser = internalMutation({
   },
 });
 
-// Bulk actions below run their first batch here and schedule the rest, so the
-// UI updates right away even for lists with a long completed history.
-export const clearCompleted = mutation({
-  args: {
-    listId: v.id("todoLists"),
-  },
-  handler: async (ctx, args) => {
-    const userId = await requireAppUserId(ctx);
-    await requireListAccess(ctx, args.listId, userId);
+const completedTodosArgs = {
+  listId: v.id("todoLists"),
+  // When the person asked for it, by their clock. Offline that can be hours
+  // before it arrives. Older versions of the app omit it, which means now.
+  requestedAt: v.optional(v.number()),
+  // Todos checked on that device whose change was still waiting to sync then.
+  todoIds: v.optional(v.array(v.string())),
+};
 
-    await processCompletedTodos(ctx, {
-      listId: args.listId,
-      action: "clear",
-      completedBefore: Date.now(),
-    });
-  },
+export const clearCompleted = mutation({
+  args: completedTodosArgs,
+  handler: (ctx, args) => finishCompletedTodos(ctx, "clear", args),
 });
 
 export const uncheckCompleted = mutation({
-  args: {
-    listId: v.id("todoLists"),
-  },
-  handler: async (ctx, args) => {
-    const userId = await requireAppUserId(ctx);
-    await requireListAccess(ctx, args.listId, userId);
-
-    await processCompletedTodos(ctx, {
-      listId: args.listId,
-      action: "uncheck",
-      completedBefore: Date.now(),
-    });
-  },
+  args: completedTodosArgs,
+  handler: (ctx, args) => finishCompletedTodos(ctx, "uncheck", args),
 });
+
+// How far a device clock may be behind before todos checked just before a bulk
+// action are left out of it.
+const CLOCK_TOLERANCE_MS = 60_000;
+
+/**
+ * Clears or unchecks the todos that were completed when the person asked for
+ * it. Todos someone else checked after that stay as they are. Runs the first
+ * batch here and schedules the rest, so the app updates right away even for
+ * lists with a long completed history.
+ */
+async function finishCompletedTodos(
+  ctx: MutationCtx,
+  action: "clear" | "uncheck",
+  {
+    listId,
+    requestedAt = Infinity,
+    todoIds = [],
+  }: ObjectType<typeof completedTodosArgs>,
+) {
+  const userId = await requireAppUserId(ctx);
+  await requireListAccess(ctx, listId, userId);
+  const completedBefore = Math.min(
+    Date.now(),
+    requestedAt + CLOCK_TOLERANCE_MS,
+  );
+
+  // The server dates a completion when it arrives, so these look too recent.
+  for (const todoId of todoIds) {
+    const todo = await findTodo(ctx, todoId);
+
+    if (
+      todo?.listId === listId &&
+      todo.completedAt !== undefined &&
+      todo.completedAt > completedBefore
+    ) {
+      await ctx.db.patch(todo._id, { completedAt: completedBefore });
+    }
+  }
+
+  await processCompletedTodos(ctx, { listId, action, completedBefore });
+}
 
 type CreateTodoInput = {
   listId: Id<"todoLists">;

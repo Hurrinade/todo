@@ -1,7 +1,7 @@
 import { useSortable } from "@dnd-kit/react/sortable";
 
 import { cn } from "@/lib/utils";
-import { useNetworkStore, useTodoErrorStore } from "@/stores";
+import { useTodoErrorStore } from "@/stores";
 import type { TodoListSummary } from "@/types";
 
 type SortableTodoListSidebarItemProps = {
@@ -21,14 +21,13 @@ export function SortableTodoListSidebarItem({
   setActiveListId,
   onSelect,
 }: SortableTodoListSidebarItemProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const clearErrorMessage = useTodoErrorStore(
     (state) => state.clearErrorMessage,
   );
   const { ref, handleRef, isDragging } = useSortable({
     id: list._id,
     index,
-    disabled: !isOnline || !isReorderEnabled,
+    disabled: !isReorderEnabled,
   });
   const isActive = list._id === activeListId;
 

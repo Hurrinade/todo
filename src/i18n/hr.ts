@@ -46,15 +46,17 @@ export const hr: Messages = {
   sync: {
     offline: (waiting) =>
       waiting === 0
-        ? "Niste povezani. Promjene zadataka spremit će se kad se povežete."
+        ? "Niste povezani. Promjene će se spremiti kad se povežete."
         : `Niste povezani. Čeka na slanje: ${count(waiting, "promjena", "promjene", "promjena")}.`,
     todoNotAdded: (title) => `„${title}” nije dodano.`,
     todoGone: (title) =>
       title
         ? `„${title}” je obrisano, pa vaša izmjena nije spremljena.`
-        : "Zadatak je obrisan, pa vaša izmjena nije spremljena.",
-    noteOf: (title, reason) => `„${title}”: ${reason}`,
+        : "Obrisano je, pa vaša izmjena nije spremljena.",
+    editOf: (title, reason) => `„${title}”: ${reason}`,
     openNote: "Otvori bilješku",
+    openRecipe: "Otvori recept",
+    recipeWaiting: "Stranica će se kopirati kad se povežete.",
     discard: "Odbaci",
     completedOffline: "Povežite se za prikaz starijih završenih zadataka.",
     todoNotSaved: "Nije spremljeno na ovom uređaju. Povežite se za otvaranje.",
@@ -266,7 +268,6 @@ export const hr: Messages = {
       placeholder: "Zalijepite poveznicu ili upišite naziv recepta",
       inputLabel: "Poveznica ili naziv recepta",
       submitLabel: "Spremi recept",
-      reconnectLabel: "Povežite se kako biste spremili recept",
       tooLong: (length: number, max: number) =>
         `Poveznica je preduga (${length}/${max}).`,
     },
@@ -319,6 +320,8 @@ export const hr: Messages = {
     cardFailed: "Poveznica nije podržana",
     typedByHand: "Upisano ručno",
     saveFailed: "Recept nije spremljen. Pokušajte ponovno.",
+    saveMine: "Zamijeni spremljeni recept",
+    useSaved: "Odbaci moju verziju",
     minutes: (minutes: number) => {
       const hours = Math.floor(minutes / 60);
       const rest = minutes % 60;
@@ -343,7 +346,6 @@ export const hr: Messages = {
     addToList: (list: string) => `Dodaj na popis ${list}`,
     removeFromList: (list: string) => `Makni s popisa ${list}`,
     inList: (list: string) => `Na popisu ${list}`,
-    shoppingFailed: "Popis nije ažuriran. Pokušajte ponovno.",
     keepScreenOn: "Drži zaslon upaljen",
     screenOn: "Zaslon ostaje upaljen",
     markStepHint: "Dodirnite korak da označite gdje ste stali",
@@ -386,7 +388,6 @@ export const hr: Messages = {
     noRecipeLists:
       "Najprije u RiTodu izradite popis recepata, a zatim ponovno podijelite stranicu.",
     saveTo: "Spremi u",
-    saving: "Spremam",
     openApp: "Otvori RiTodo",
   },
   errors: {
@@ -414,5 +415,6 @@ export const hr: Messages = {
     recipeTooManyLines: `Recept može imati najviše ${MAX_RECIPE_LINES} sastojaka i ${MAX_RECIPE_LINES} koraka.`,
     recipeMinutesInvalid: "Upišite ukupno vrijeme u cijelim minutama.",
     recipeImporting: "Pričekajte da se kopija spremi, a zatim je uredite.",
+    recipeChanged: "Recept je promijenjen drugdje. Vaša je verzija sačuvana.",
   },
 };

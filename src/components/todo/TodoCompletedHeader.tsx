@@ -1,5 +1,3 @@
-import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
 import { ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -9,26 +7,26 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useModal, useT } from "@/hooks";
-import { useNetworkStore, useTodoErrorStore } from "@/stores";
-import type { TodoListSummary } from "@/types";
+import { queueCompletedAction } from "@/lib/todo-sync";
+import { useTodoErrorStore } from "@/stores";
+import type { TodoListItem, TodoListSummary } from "@/types";
 
 type CompletedHeaderProps = {
   list: TodoListSummary;
   /** Sectioned lists show completed tasks inside each section. */
   disclosure?: { expanded: boolean; toggle: () => void };
+  /** The loaded completed todos of a regular list. */
+  completedTodos?: TodoListItem[];
 };
 
 export function TodoCompletedHeader({
   list,
   disclosure,
+  completedTodos = [],
 }: CompletedHeaderProps) {
   const { openModal } = useModal();
   const t = useT();
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const clearError = useTodoErrorStore((state) => state.clearErrorMessage);
-  const showError = useTodoErrorStore((state) => state.setUnknownErrorMessage);
-  const uncheck = useMutation(api.mutations.todos.uncheckCompleted);
-  const clear = useMutation(api.mutations.todos.clearCompleted);
   const count = list.completedTodoCount;
 
   const confirm = (action: "clear" | "uncheck") => {
@@ -45,15 +43,14 @@ export function TodoCompletedHeader({
         ? t.lists.clearCompletedCancel
         : t.lists.uncheckCompletedCancel,
       variant: removing ? "danger" : "secondary",
-      onConfirm: async () => {
+      allowOffline: true,
+      onConfirm: () => {
         clearError();
-        try {
-          const mutate = removing ? clear : uncheck;
-          await mutate({ listId: list._id });
-        } catch (error) {
-          showError(error);
-          throw error;
-        }
+        queueCompletedAction(
+          removing ? "clearCompleted" : "uncheckCompleted",
+          list._id,
+          removing ? [] : completedTodos,
+        );
       },
     });
   };
@@ -88,7 +85,7 @@ export function TodoCompletedHeader({
                 size="icon-mobile"
                 type="button"
                 aria-label={title}
-                disabled={!isOnline || !count}
+                disabled={!count}
                 onClick={() => {
                   confirm(action);
                 }}

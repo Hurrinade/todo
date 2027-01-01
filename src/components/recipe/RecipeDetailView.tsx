@@ -1,7 +1,7 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeHost, getRecipeLinkLabel } from "@convex/shared/recipe";
+import { createClientTodoId } from "@convex/shared/todo";
 import { useConvex, useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -32,15 +32,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useModal, useT, useWakeLock } from "@/hooks";
+import { useModal, useOfflineQuery, useT, useWakeLock } from "@/hooks";
 import { translateAppError } from "@/i18n";
+import {
+  discardChange,
+  findEdit,
+  isConflict,
+  overwriteRecipe,
+  queueChange,
+  retryChange,
+} from "@/lib/todo-sync";
 import { cn } from "@/lib/utils";
-import { useNetworkStore, useShoppingListStore } from "@/stores";
+import {
+  useNetworkStore,
+  useOfflineStore,
+  useShoppingListStore,
+} from "@/stores";
 import type { RecipeDetailViewProps, TodoRecipe } from "@/types";
 import {
+  createTodoTitleContent,
   getTodoKey,
   getServingCount,
   getTodoTitleText,
+  MAX_TODO_TITLE_LENGTH,
   scaleIngredientQuantity,
   splitIngredientQuantity,
 } from "@/utils";
@@ -171,7 +185,7 @@ export function RecipeDetailView({
 
         {isEditing ? (
           <RecipeEditor
-            todoId={todo._id}
+            todoId={getTodoKey(todo)}
             recipe={recipe}
             onDone={() => {
               setIsEditing(false);
@@ -179,6 +193,7 @@ export function RecipeDetailView({
           />
         ) : (
           <>
+            <RecipeSyncError todoId={getTodoKey(todo)} />
             <RecipeStatus
               todoId={todo._id}
               recipe={recipe}
@@ -253,8 +268,6 @@ function RecipeHeader({
   presentation,
 }: RecipeHeaderProps) {
   const { openModal } = useModal();
-  const isOnline = useNetworkStore((state) => state.isOnline);
-  const removeTodo = useMutation(api.mutations.todos.remove);
   const t = useT();
   const { todo, list } = detail;
   const isPanel = presentation === "panel";
@@ -272,9 +285,10 @@ function RecipeHeader({
       confirmText: t.recipe.delete,
       cancelText: t.recipe.keep,
       variant: "danger",
-      onConfirm: async () => {
-        await removeTodo({ todoId: todo._id });
+      allowOffline: true,
+      onConfirm: () => {
         onClose();
+        queueChange({ type: "remove", todoId: getTodoKey(todo) });
       },
     });
   };
@@ -292,7 +306,6 @@ function RecipeHeader({
           form={RECIPE_EDITOR_FORM_ID}
           variant="ghost"
           size="icon-mobile-sm"
-          disabled={!isOnline}
           aria-label={t.recipe.save}
           className={iconButtonClassName}
         >
@@ -361,7 +374,6 @@ function RecipeHeader({
           type="button"
           variant="ghost"
           size="icon-mobile-sm"
-          disabled={!isOnline}
           onClick={handleDelete}
           aria-label={t.recipe.delete}
           className={iconButtonClassName}
@@ -414,6 +426,56 @@ function SourceLink({
   );
 }
 
+// A saved edit the server refused, mostly because someone else changed the
+// recipe in the meantime. The page shows this device's version until then.
+function RecipeSyncError({ todoId }: { todoId: string }) {
+  const edit = useOfflineStore((state) =>
+    findEdit(state.changes, "recipe", todoId),
+  );
+  const t = useT();
+
+  if (!edit?.error) {
+    return null;
+  }
+
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm"
+    >
+      <p className="text-destructive">
+        {edit.error === "unexpected"
+          ? t.common.somethingWentWrongRetry
+          : t.errors[edit.error]}
+      </p>
+      <Button
+        type="button"
+        size="mobile"
+        variant="outline"
+        onClick={() => {
+          if (isConflict(edit)) {
+            overwriteRecipe(edit);
+          } else {
+            retryChange(edit);
+          }
+        }}
+      >
+        {isConflict(edit) ? t.recipe.saveMine : t.common.retry}
+      </Button>
+      <Button
+        type="button"
+        size="mobile"
+        variant="ghost"
+        onClick={() => {
+          discardChange(edit);
+        }}
+      >
+        {t.recipe.useSaved}
+      </Button>
+    </div>
+  );
+}
+
 // Saving and failure states. A failed copy keeps the link and offers a
 // retry, or typing the recipe in by hand.
 function RecipeStatus({
@@ -432,7 +494,9 @@ function RecipeStatus({
 
   if (recipe.status === "importing") {
     return (
-      <p className="text-sm text-muted-foreground">{t.recipe.savingPage}</p>
+      <p className="text-sm text-muted-foreground">
+        {isOnline ? t.recipe.savingPage : t.sync.recipeWaiting}
+      </p>
     );
   }
 
@@ -562,20 +626,18 @@ function KeepScreenOnButton() {
 function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
   const baseCount = getServingCount(recipe.servings);
   const [count, setCount] = useState(baseCount ?? 1);
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
   const t = useT();
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const savedListId = useShoppingListStore((state) => state.listId);
   const setSavedListId = useShoppingListStore((state) => state.setListId);
   const hasLines = recipe.ingredients.length > 0;
-  const lists = useQuery(api.queries.todoLists.list, hasLines ? {} : "skip");
-  const links = useQuery(
+  const lists = useOfflineQuery(
+    api.queries.todoLists.list,
+    hasLines ? {} : "skip",
+  );
+  const links = useOfflineQuery(
     api.queries.recipes.shoppingLinks,
     hasLines ? { recipeId: recipe._id } : "skip",
   );
-  const createFromRecipe = useMutation(api.mutations.todos.createFromRecipe);
-  const removeTodo = useMutation(api.mutations.todos.remove);
   const factor = count / (baseCount ?? 1);
   const lines = recipe.ingredients.map(splitIngredientQuantity);
   const shoppingLists = lists?.filter((list) => list.kind !== "recipe") ?? [];
@@ -585,32 +647,6 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
   if (!hasLines) {
     return null;
   }
-
-  // Runs one add or remove for a line, keeping its button busy meanwhile.
-  const updateLine = async (
-    ingredient: string,
-    action: () => Promise<unknown>,
-  ) => {
-    if (!isOnline) {
-      setError(t.common.offlineAction);
-      return;
-    }
-
-    setError(null);
-    setPending((current) => new Set(current).add(ingredient));
-
-    try {
-      await action();
-    } catch (actionError) {
-      setError(translateAppError(actionError, t) ?? t.recipe.shoppingFailed);
-    } finally {
-      setPending((current) => {
-        const next = new Set(current);
-        next.delete(ingredient);
-        return next;
-      });
-    }
-  };
 
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -682,11 +718,6 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
           </Select>
         </div>
       ) : null}
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
       <ul className="grid min-w-0 gap-x-8 @xl:grid-cols-2">
         {lines.map(({ quantity, name }, index) => {
           const ingredient = recipe.ingredients[index] ?? name;
@@ -730,11 +761,8 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
                   type="button"
                   variant="ghost"
                   size="icon-mobile-sm"
-                  disabled={!isOnline || pending.has(ingredient)}
                   onClick={() => {
-                    void updateLine(ingredient, () =>
-                      removeTodo({ todoId: link.todoId }),
-                    );
+                    queueChange({ type: "remove", todoId: link.todoId });
                   }}
                   aria-label={t.recipe.removeFromList(link.list.title)}
                   className="shrink-0 rounded-full bg-success-soft text-success hover:bg-success-soft hover:text-success"
@@ -746,20 +774,20 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
                   type="button"
                   variant="ghost"
                   size="icon-mobile-sm"
-                  disabled={
-                    !isOnline || links === undefined || pending.has(ingredient)
-                  }
                   onClick={() => {
-                    void updateLine(ingredient, () =>
-                      createFromRecipe({
-                        recipeId: recipe._id,
-                        ingredient,
-                        listId: targetList._id,
-                        title: scaledQuantity
+                    queueChange({
+                      type: "create",
+                      todoId: createClientTodoId(),
+                      listId: targetList._id,
+                      // Recipe lines can be longer than a todo title.
+                      title: createTodoTitleContent(
+                        (scaledQuantity
                           ? `${scaledQuantity} ${name}`
-                          : name,
-                      }),
-                    );
+                          : name
+                        ).slice(0, MAX_TODO_TITLE_LENGTH),
+                      ),
+                      fromRecipe: { recipeId: recipe._id, ingredient },
+                    });
                   }}
                   aria-label={t.recipe.addToList(targetList.title)}
                   className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"

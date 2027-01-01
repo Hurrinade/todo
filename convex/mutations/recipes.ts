@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { compareValues, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -11,14 +11,17 @@ import { requireAppUserId, requireListAccess } from "../shared/auth";
 import { appError, notFoundError, requireId } from "../shared/errors";
 import {
   cleanRecipeContent,
+  getRecipeContent,
   getRecipeLinkLabel,
   parseRecipeInput,
   recipeCategoryValidator,
   recipeContentFields,
+  recipeContentValidator,
 } from "../shared/recipe";
 import { createTodoTitleContent } from "../shared/todo";
 import { updateTodoListStats } from "../shared/todoListStats";
 import { getFirstOrder } from "../shared/todoOrder";
+import { findCreatedTodo, requireTodo } from "../shared/todoRecord";
 import { saveRecipeCopy } from "../system/recipes";
 
 /**
@@ -30,9 +33,20 @@ export const create = mutation({
   args: {
     listId: v.id("todoLists"),
     text: v.string(),
+    // The app makes this ID for the recipe's todo, so repeating a create
+    // returns the first recipe. Older versions of the app omit it.
+    clientId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const input = parseRecipeInput(args.text);
+
+    const saved = await findCreatedTodo(ctx, userId, args.clientId);
+
+    if (saved) {
+      return { todoId: saved._id, kind: input.kind };
+    }
+
     await requireListAccess(ctx, args.listId, userId);
     const list = await ctx.db.get(args.listId);
 
@@ -48,7 +62,6 @@ export const create = mutation({
       );
     }
 
-    const input = parseRecipeInput(args.text);
     const sourceUrl = input.kind === "link" ? input.sourceUrl : undefined;
     const title =
       input.kind === "link" ? getRecipeLinkLabel(input.sourceUrl) : input.name;
@@ -74,6 +87,7 @@ export const create = mutation({
     const todoId = await ctx.db.insert("todos", {
       listId: args.listId,
       title: createTodoTitleContent(title),
+      clientId: args.clientId,
       isCompleted: false,
       order: await getFirstOrder(ctx, {
         listId: args.listId,
@@ -134,15 +148,21 @@ export const retryImport = mutation({
  * Saves ingredients, steps, time and servings typed in the app, fixing an
  * imported copy or filling in a recipe typed by hand. A failed import that
  * gets typed in counts as saved. Categories stay as they are when omitted.
+ * `expected` is the content the edit started from. When someone else changed
+ * it since, the edit is refused so the person can pick a version.
  */
 export const updateContent = mutation({
   args: {
-    todoId: v.id("todos"),
+    // Also takes the client ID of a recipe made offline.
+    todoId: v.string(),
     categories: v.optional(v.array(recipeCategoryValidator)),
+    // Older versions of the app omit it and replace whatever is saved.
+    expected: v.optional(recipeContentValidator),
     ...recipeContentFields,
   },
-  handler: async (ctx, { todoId, categories, ...content }) => {
-    const recipe = await requireRecipeForTodo(ctx, todoId);
+  handler: async (ctx, { todoId, categories, expected, ...typed }) => {
+    const { _id } = await requireTodo(ctx, todoId);
+    const recipe = await requireRecipeForTodo(ctx, _id);
 
     if (recipe.status === "importing") {
       throw appError(
@@ -152,8 +172,20 @@ export const updateContent = mutation({
       );
     }
 
+    const content = cleanRecipeContent(typed);
+    const saved = getRecipeContent(recipe);
+
+    // A repeated save whose first answer got lost is not a conflict.
+    if (
+      expected &&
+      compareValues(saved, getRecipeContent(expected)) !== 0 &&
+      compareValues(saved, content) !== 0
+    ) {
+      throw appError("conflict", "This recipe has changed.", "recipeChanged");
+    }
+
     await ctx.db.patch(recipe._id, {
-      ...cleanRecipeContent(content),
+      ...content,
       ...(categories && { categories: [...new Set(categories)] }),
       status: "ready",
       errorMessage: undefined,

@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
 import { getAppUserId, requireListAccess } from "../shared/auth";
+import { findRecipe } from "../shared/todoRecord";
 
 // The recipe lines still open on a list, from todos added with
 // todos.createFromRecipe. Only lists the viewer belongs to are included, so a
@@ -10,12 +11,13 @@ import { getAppUserId, requireListAccess } from "../shared/auth";
 // off or deleting the todo drops it from here, which frees the line again.
 export const shoppingLinks = query({
   args: {
-    recipeId: v.id("recipes"),
+    // Also takes the client ID of the todo of a recipe made offline.
+    recipeId: v.string(),
   },
   handler: async (ctx, args) => {
     const userId = await getAppUserId(ctx);
     if (!userId) return [];
-    const recipe = await ctx.db.get(args.recipeId);
+    const recipe = await findRecipe(ctx, args.recipeId);
 
     // A recipe deleted while open shows no links instead of failing the page.
     if (!recipe) {
@@ -97,6 +99,7 @@ export const list = query({
 
         return {
           _id: todo._id,
+          clientId: todo.clientId,
           listId: todo.listId,
           title: todo.title,
           recipe: recipe

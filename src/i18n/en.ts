@@ -37,15 +37,17 @@ export const en = {
   sync: {
     offline: (waiting: number) =>
       waiting === 0
-        ? "You're offline. Todo changes sync when you reconnect."
+        ? "You're offline. Changes sync when you reconnect."
         : `You're offline. ${waiting} ${waiting === 1 ? "change syncs" : "changes sync"} when you reconnect.`,
     todoNotAdded: (title: string) => `Couldn't add “${title}”.`,
     todoGone: (title?: string) =>
       title
         ? `“${title}” was deleted, so your edit was not saved.`
-        : "The todo was deleted, so your edit was not saved.",
-    noteOf: (title: string, reason: string) => `“${title}”: ${reason}`,
+        : "It was deleted, so your edit was not saved.",
+    editOf: (title: string, reason: string) => `“${title}”: ${reason}`,
     openNote: "Open note",
+    openRecipe: "Open recipe",
+    recipeWaiting: "The page is copied when you reconnect.",
     discard: "Discard",
     completedOffline: "Reconnect to see older completed todos.",
     todoNotSaved: "It isn't saved on this device. Reconnect to open it.",
@@ -257,7 +259,6 @@ export const en = {
       placeholder: "Paste a link or type a recipe name",
       inputLabel: "Recipe link or name",
       submitLabel: "Save recipe",
-      reconnectLabel: "Reconnect to save recipe",
       tooLong: (length: number, max: number) =>
         `Link is too long (${length}/${max}).`,
     },
@@ -312,6 +313,8 @@ export const en = {
     cardFailed: "Link not compatible",
     typedByHand: "Typed by hand",
     saveFailed: "Couldn't save recipe. Try again.",
+    saveMine: "Replace saved recipe",
+    useSaved: "Discard my version",
     minutes: (minutes: number) => {
       const hours = Math.floor(minutes / 60);
       const rest = minutes % 60;
@@ -337,7 +340,6 @@ export const en = {
     addToList: (list: string) => `Add to ${list}`,
     removeFromList: (list: string) => `Remove from ${list}`,
     inList: (list: string) => `In ${list}`,
-    shoppingFailed: "Couldn't update the list. Try again.",
     keepScreenOn: "Keep screen on",
     screenOn: "Screen stays on",
     markStepHint: "Tap a step to mark your place",
@@ -380,7 +382,6 @@ export const en = {
     noRecipeLists:
       "Make a recipe list in RiTodo first, then share the page again.",
     saveTo: "Save to",
-    saving: "Saving",
     openApp: "Open RiTodo",
   },
   errors: {
@@ -408,6 +409,7 @@ export const en = {
     recipeTooManyLines: `A recipe can have up to ${MAX_RECIPE_LINES} ingredients and ${MAX_RECIPE_LINES} steps.`,
     recipeMinutesInvalid: "Enter the total time in whole minutes.",
     recipeImporting: "Wait until the copy is saved, then edit it.",
+    recipeChanged: "This recipe changed elsewhere. Your version is still here.",
   } satisfies Record<AppErrorKey, string>,
 };
 
