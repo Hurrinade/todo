@@ -1,5 +1,22 @@
 // Reading and scaling saved recipe fields. Their wording lives in t.recipe.
 
+import { getRecipeLinkLabel, parseRecipeInput } from "@convex/shared/recipe";
+
+/**
+ * What a new recipe is queued with: a link named after its page, or just a
+ * name. Throws an app error when the text can't be either.
+ */
+export function parseNewRecipe(text: string) {
+  const input = parseRecipeInput(text);
+
+  return input.kind === "link"
+    ? {
+        title: getRecipeLinkLabel(input.sourceUrl),
+        sourceUrl: input.sourceUrl,
+      }
+    : { title: input.name, sourceUrl: undefined };
+}
+
 const INGREDIENT_QUANTITY_PATTERN =
   /^((?:\d+(?:[.,/]\d+)?|[½¼¾⅓⅔⅛])(?:\s*[½¼¾⅓⅔⅛])?(?:\s*[-–]\s*\d+(?:[.,/]\d+)?)?(?:\s*(?:kg|g|mg|ml|dl|cl|l|oz|lbs?|tsp|tbsp|cups?)\b\.?)?)\s+(\S.*)$/i;
 

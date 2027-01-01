@@ -318,6 +318,7 @@ function TodoVirtualTaskRows({
               ) : row.type === "completed-header" ? (
                 <TodoCompletedHeader
                   list={list}
+                  completedTodos={results}
                   disclosure={{
                     expanded: shouldLoadCompleted,
                     toggle: () => {

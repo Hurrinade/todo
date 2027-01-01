@@ -18,11 +18,8 @@ type TodoSectionedTaskListProps = {
   /** Open and checked todos, ascending by order. */
   todos: TodoListItem[];
   onCreateSection: (title: string) => Promise<void>;
-  onRenameSection: (
-    sectionId: TodoSection["_id"],
-    title: string,
-  ) => Promise<void>;
-  onReorderSections: (sectionIds: TodoSection["_id"][]) => Promise<void>;
+  onRenameSection: (section: TodoSection, title: string) => void;
+  onReorderSections: (sectionIds: TodoSection["_id"][]) => void;
   onToggleTodo: (todo: TodoListItem) => void;
   onMoveTodo: (
     todo: TodoListItem,
@@ -251,11 +248,7 @@ export function TodoSectionedTaskList({
             nextSections.splice(index, 0, movedSection);
             setOrderedSections(nextSections);
 
-            void onReorderSections(
-              nextSections.map((section) => section._id),
-            ).catch(() => {
-              setOrderedSections(sections);
-            });
+            onReorderSections(nextSections.map((section) => section._id));
             return;
           }
 
@@ -314,7 +307,11 @@ export function TodoSectionedTaskList({
             {orderedSections.map((section, index) => (
               <SortableTodoSection
                 key={section._id}
-                section={section}
+                // `orderedSections` is a render behind, which would flash the
+                // old title after a rename.
+                section={
+                  sections.find(({ _id }) => _id === section._id) ?? section
+                }
                 index={index}
                 todos={sectionTodoMap[section._id] ?? []}
                 onToggleTodo={onToggleTodo}

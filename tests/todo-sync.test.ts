@@ -46,8 +46,13 @@ await mock.module("../src/lib/convex-client", () => ({
 
 const { clearOfflineData, confirmOwner, unconfirmOwner, useOfflineStore } =
   await import("../src/stores/offline/offline-store");
-const { queueChange, queueNote, retryChange } =
-  await import("../src/lib/todo-sync");
+const {
+  queueChange,
+  queueCompletedAction,
+  queueNote,
+  queueRecipe,
+  retryChange,
+} = await import("../src/lib/todo-sync");
 
 const listId = "list" as Id<"todoLists">;
 const getQueue = () => useOfflineStore.getState().changes;
@@ -161,4 +166,61 @@ test("a note edited while it is sent is sent again, and a conflict keeps the tex
   expect(getQueue()).toMatchObject([
     { type: "note", value: note("mine"), error: "noteChanged" },
   ]);
+});
+
+test("a clear names the todos checked before it that are still waiting", async () => {
+  const check = (todoId: string): TodoChangeInput => ({
+    type: "setCompleted",
+    todoId,
+    completed: true,
+    todo: {
+      _id: todoId as Id<"todos">,
+      clientId: todoId,
+      _creationTime: 0,
+      listId,
+      sectionId: undefined,
+      title: createTodoTitleContent(todoId),
+      hasNote: false,
+      isCompleted: false,
+      completedAt: undefined,
+      order: 0,
+      updatedAt: 0,
+    },
+  });
+  confirmOwner("marko");
+  unconfirmOwner();
+  queueChange(check("milk"));
+  queueCompletedAction("clearCompleted", listId, []);
+  queueChange(check("eggs"));
+  confirmOwner("marko");
+  await settle();
+
+  expect(calls.map(({ name }) => name)).toEqual([
+    "setCompleted",
+    "clearCompleted",
+    "setCompleted",
+  ]);
+  expect(calls[1].args).toMatchObject({ todoIds: ["milk"] });
+});
+
+test("a second recipe edit keeps the categories and base of the unsent one", async () => {
+  const base = { ingredients: ["rice"], steps: [] };
+  confirmOwner("marko");
+  unconfirmOwner();
+  queueRecipe("risotto", base, { ...base, categories: ["fish"] });
+  queueRecipe(
+    "risotto",
+    { ingredients: [], steps: [] },
+    {
+      ingredients: ["rice", "peas"],
+      steps: [],
+    },
+  );
+  confirmOwner("marko");
+  await settle();
+
+  expect(calls.map(({ args }) => args)).toMatchObject([
+    { expected: base, ingredients: ["rice", "peas"], categories: ["fish"] },
+  ]);
+  expect(getQueue()).toEqual([]);
 });

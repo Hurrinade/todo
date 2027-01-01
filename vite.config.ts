@@ -22,24 +22,6 @@ export default defineConfig({
       workbox: {
         // Text keeps its font offline. The other subsets load when needed.
         globPatterns: ["**/*.{js,css,html}", "**/geist-latin-*.woff2"],
-        globIgnores: [
-          "**/TodoListEmojiPickerContent-*.js",
-          "**/todo-list-emoji-data-*.js",
-        ],
-        runtimeCaching: [
-          {
-            urlPattern:
-              /\/assets\/(?:TodoListEmojiPickerContent|todo-list-emoji-data)-[^/]+\.js$/,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "ritodo-optional-features",
-              expiration: {
-                maxEntries: 8,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
-              },
-            },
-          },
-        ],
       },
       includeAssets: [
         "favicon.ico",

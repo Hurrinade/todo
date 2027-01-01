@@ -1,6 +1,9 @@
-import { api } from "@convex/_generated/api";
-import { RECIPE_CATEGORIES, type RecipeCategory } from "@convex/shared/recipe";
-import { useMutation } from "convex/react";
+import {
+  cleanRecipeContent,
+  getRecipeContent,
+  RECIPE_CATEGORIES,
+  type RecipeCategory,
+} from "@convex/shared/recipe";
 import { useState } from "react";
 
 import { RECIPE_SECTION_HEADING } from "@/components/recipe/recipe-styles";
@@ -10,14 +13,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useT } from "@/hooks";
 import { translateAppError } from "@/i18n";
-import { useNetworkStore } from "@/stores";
-import type { RecipeDetailViewProps, TodoRecipe } from "@/types";
+import { queueRecipe } from "@/lib/todo-sync";
+import type { TodoRecipe } from "@/types";
 
 // Lets the Save button in the recipe header submit this form.
 export const RECIPE_EDITOR_FORM_ID = "recipe-editor";
 
 type RecipeEditorProps = {
-  todoId: RecipeDetailViewProps["detail"]["todo"]["_id"];
+  /** A server or client ID. */
+  todoId: string;
   recipe: TodoRecipe;
   onDone: () => void;
 };
@@ -27,9 +31,9 @@ type RecipeEditorProps = {
  * Fixes a copy a site got wrong, or fills in a recipe typed by hand.
  */
 export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const updateContent = useMutation(api.mutations.recipes.updateContent);
+  // What this edit started from, so a change by someone else is noticed.
+  const [base] = useState(() => getRecipeContent(recipe));
   const [minutes, setMinutes] = useState(
     recipe.totalMinutes ? String(recipe.totalMinutes) : "",
   );
@@ -40,36 +44,22 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
   // set in the meantime.
   const [categories, setCategories] = useState<RecipeCategory[]>();
   const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSubmit = async (event: React.SubmitEvent) => {
+  const handleSubmit = (event: React.SubmitEvent) => {
     event.preventDefault();
 
-    if (isSaving) {
-      return;
-    }
-
-    if (!isOnline) {
-      setError(t.common.offlineAction);
-      return;
-    }
-
-    setError(null);
-    setIsSaving(true);
-
     try {
-      await updateContent({
-        todoId,
+      const content = cleanRecipeContent({
         totalMinutes: minutes.trim() ? Number(minutes) : undefined,
         servings,
         ingredients: ingredients.split("\n"),
         steps: steps.split("\n"),
-        categories,
       });
+
+      queueRecipe(todoId, base, { ...content, categories });
       onDone();
     } catch (saveError) {
       setError(translateAppError(saveError, t) ?? t.recipe.editSaveFailed);
-      setIsSaving(false);
     }
   };
 
@@ -77,9 +67,7 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
     <form
       id={RECIPE_EDITOR_FORM_ID}
       className="flex min-w-0 flex-col gap-6"
-      onSubmit={(event) => {
-        void handleSubmit(event);
-      }}
+      onSubmit={handleSubmit}
     >
       <div className="grid grid-cols-2 gap-4">
         <Field id="recipe-minutes" label={t.recipe.editor.minutes}>
@@ -169,16 +157,10 @@ export function RecipeEditor({ todoId, recipe, onDone }: RecipeEditorProps) {
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="lg" disabled={!isOnline || isSaving}>
-          {isSaving ? t.common.saving : t.recipe.save}
+        <Button type="submit" size="lg">
+          {t.recipe.save}
         </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="ghost"
-          disabled={isSaving}
-          onClick={onDone}
-        >
+        <Button type="button" size="lg" variant="ghost" onClick={onDone}>
           {t.common.cancel}
         </Button>
       </div>

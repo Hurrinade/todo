@@ -61,9 +61,11 @@ bun run build
 
 ## Offline mode
 
-Todos can be read, added, edited, checked, moved and deleted without a
-connection, also when the app starts offline. Lists, sections, invites, bulk
-actions, recipe changes and account settings still need one.
+Todos and recipes can be read, added, edited and deleted without a connection,
+also when the app starts offline. So can moving and checking todos, clearing and
+unchecking completed ones, renaming and sorting lists and sections, and adding
+recipe lines to a shopping list. Creating lists and sections, deleting lists,
+retrying a recipe import, invites and account settings still need one.
 
 - `useOfflineQuery` replaces Convex's `useQuery` where data should work offline.
   It keeps the last result in IndexedDB (`src/stores/offline/offline-store.ts`)
@@ -71,15 +73,19 @@ actions, recipe changes and account settings still need one.
   todos and notes of every list. Completed todos of regular lists and recipes
   that were never opened are not saved. Raise the number in `RESULTS_DATABASE`
   when a saved query changes shape.
-- Every todo change goes through one queue in local storage, online too
+- These changes all go through one queue in local storage, online too
   (`src/lib/todo-sync.ts`). It is sent in order, by one tab at a time.
   `src/utils/todo/todo-changes.ts` applies waiting changes to the saved results.
-- A new todo gets a client ID on the device. Todo mutations accept it as
-  `todoId`, and repeating a create returns the first todo, so changes can be sent
-  again when an answer got lost.
-- The last title to sync wins. A note that changed elsewhere asks which text to
-  keep. New todos the server refuses stay visible until they are retried or
-  discarded.
+- A new todo or recipe gets a client ID on the device. The mutations accept it
+  as `todoId`, and repeating a create returns the first one, so changes can be
+  sent again when an answer got lost.
+- The last title to sync wins. A note or recipe that changed elsewhere asks which
+  version to keep. New todos and recipes the server refuses stay visible until
+  they are retried or discarded. A new order of lists or sections is dropped when
+  one was added or removed in the meantime.
+- Clearing or unchecking completed todos sends when it was asked for, so todos
+  someone else checked after that are left alone.
+- A recipe link added offline is copied by the server after it syncs.
 - Changes sync while the app is open. Closed apps do not sync in the background.
 - The copy belongs to one profile. Signing out deletes it, after a warning if
   changes are still waiting.

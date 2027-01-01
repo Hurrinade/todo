@@ -61,9 +61,19 @@ export const recipeContentFields = {
   steps: v.array(v.string()),
 };
 
-const recipeContentValidator = v.object(recipeContentFields);
+export const recipeContentValidator = v.object(recipeContentFields);
 
 export type RecipeContent = Infer<typeof recipeContentValidator>;
+
+/** Only the content of a recipe, to compare or copy it. */
+export function getRecipeContent({
+  totalMinutes,
+  servings,
+  ingredients,
+  steps,
+}: RecipeContent): RecipeContent {
+  return { totalMinutes, servings, ingredients, steps };
+}
 
 export type ParsedRecipe = RecipeContent & {
   name: string;

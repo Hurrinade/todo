@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
 import {
   discardChange,
-  findNoteChange,
+  findEdit,
   overwriteNote,
   queueNote,
   retryChange,
@@ -28,7 +28,7 @@ export function TodoNoteEditor({ todo, noteDrafts }: TodoNoteEditorProps) {
   const todoId = getTodoKey(todo);
   const draft = useStore(noteDrafts, (state) => state[todoId]);
   const queued = useOfflineStore((state) =>
-    findNoteChange(state.changes, todoId),
+    findEdit(state.changes, "note", todoId),
   );
   const t = useT();
   // Someone else changed the note while this one was typed or waited to sync.

@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
-import { getAppErrorKey } from "@convex/shared/errors";
-import { compareValues } from "convex/values";
+import { getAppErrorKey, type AppErrorKey } from "@convex/shared/errors";
+import { getRecipeContent, type RecipeContent } from "@convex/shared/recipe";
 import type { FunctionReference } from "convex/server";
 import { toast } from "sonner";
 
@@ -18,16 +18,19 @@ import {
 } from "@/stores/offline/offline-store";
 import { useTodoErrorStore } from "@/stores/todo/todo-error-store";
 import type {
-  NoteChange,
+  RecipeEdit,
   StoredResult,
   TodoChange,
   TodoChangeInput,
+  TodoChangeOf,
+  TodoEdit,
+  TodoListItem,
   TodoNoteContent,
 } from "@/types";
-import { findNote, findTodoDetail } from "@/utils/todo/todo-changes";
+import { findOpenedDetail } from "@/utils/todo/todo-changes";
 import { getTodoTitleText } from "@/utils/todo/todo-title-utils";
 
-// Every todo change goes through the queue, online too. That way there is one
+// Changes to todos, recipes, lists and sections go through the queue, online too. That way there is one
 // path, and a connection that only looks fine can't lose anything.
 
 const SYNC_LOCK = "ritodo:sync";
@@ -76,41 +79,81 @@ export function watchResult(
 
 // --- Changes from this device ----------------------------------------------
 
-/** Shows a todo change right away and sends it as soon as possible. */
+/** Shows a change right away and sends it as soon as possible. */
 export function queueChange(change: TodoChangeInput) {
   addChange(change);
   void sendChanges();
 }
 
-/**
- * Queues a note. An unsent edit of the same note is replaced and keeps the note
- * it started from, so an edit by someone else is still noticed.
- */
+/** Queues a note. `base` is the note the edit started from. */
 export function queueNote(
   todoId: string,
   base: TodoNoteContent | undefined,
   value: TodoNoteContent | undefined,
 ) {
-  const queued = findNoteChange(useOfflineStore.getState().changes, todoId);
-
-  if (queued) {
-    replaceChange({
-      ...queued,
-      value,
-      // A new text can fix any error, but not a conflict.
-      error: queued.error === "noteChanged" ? queued.error : undefined,
-    });
-    void sendChanges();
-  } else {
-    queueChange({ type: "note", todoId, base, value });
-  }
+  queueEdit({ type: "note", todoId, base, value });
 }
 
-export function findNoteChange(changes: TodoChange[], todoId: string) {
-  return changes.find(
-    (change): change is NoteChange =>
-      change.type === "note" && change.todoId === todoId,
+/** Queues the content of a recipe. `base` is what the edit started from. */
+export function queueRecipe(
+  todoId: string,
+  base: RecipeContent,
+  value: RecipeEdit,
+) {
+  const queued = findEdit(useOfflineStore.getState().changes, "recipe", todoId);
+
+  queueEdit({
+    type: "recipe",
+    todoId,
+    base,
+    // Categories picked in an earlier edit still have to be sent.
+    value: {
+      ...value,
+      categories: value.categories ?? queued?.value.categories,
+    },
+  });
+}
+
+/**
+ * Queues an edit. An unsent edit of the same text is replaced and keeps the
+ * text it started from, so an edit by someone else is still noticed.
+ */
+function queueEdit(edit: TodoEdit) {
+  const queued = findEdit(
+    useOfflineStore.getState().changes,
+    edit.type,
+    edit.todoId,
   );
+
+  if (!queued) {
+    queueChange(edit);
+    return;
+  }
+
+  replaceChange({
+    ...queued,
+    value: edit.value,
+    // A new text can fix any error, but not a conflict.
+    error: isConflict(queued) ? queued.error : undefined,
+    // `edit` and `queued` have the same type, which TypeScript can't see.
+  } as TodoChange);
+  void sendChanges();
+}
+
+export function findEdit<Type extends TodoEdit["type"]>(
+  changes: TodoChange[],
+  type: Type,
+  todoId: string,
+) {
+  return changes.find(
+    (change): change is TodoChangeOf<Type> =>
+      change.type === type && change.todoId === todoId,
+  );
+}
+
+/** Whether someone else changed the same text, so the user has to pick one. */
+export function isConflict({ error }: TodoChange) {
+  return error === "noteChanged" || error === "recipeChanged";
 }
 
 /** Settles a note conflict by replacing the note on the server with `value`. */
@@ -119,13 +162,62 @@ export function overwriteNote(
   value: TodoNoteContent | undefined,
 ) {
   const { changes, results } = useOfflineStore.getState();
-  const queued = findNoteChange(changes, todoId);
+  const queued = findEdit(changes, "note", todoId);
 
   if (queued) {
     removeChanges([queued.id]);
   }
 
-  queueChange({ type: "note", todoId, base: findNote(results, todoId), value });
+  const base = findOpenedDetail(results, todoId)?.todo.description;
+
+  queueChange({ type: "note", todoId, base, value });
+}
+
+/** Settles a recipe conflict by replacing the recipe on the server. */
+export function overwriteRecipe({
+  id,
+  todoId,
+  base,
+  value,
+}: TodoChangeOf<"recipe">) {
+  const saved = findOpenedDetail(
+    useOfflineStore.getState().results,
+    todoId,
+  )?.recipe;
+
+  removeChanges([id]);
+  queueChange({
+    type: "recipe",
+    todoId,
+    base: saved ? getRecipeContent(saved) : base,
+    value,
+  });
+}
+
+/**
+ * Clears or unchecks the completed todos of a list. `todos` are the completed
+ * ones on screen.
+ */
+export function queueCompletedAction(
+  type: "clearCompleted" | "uncheckCompleted",
+  listId: TodoListItem["listId"],
+  todos: TodoListItem[],
+) {
+  queueChange({
+    type,
+    listId,
+    requestedAt: Date.now(),
+    todoIds: useOfflineStore
+      .getState()
+      .changes.flatMap((change) =>
+        change.type === "setCompleted" &&
+        change.completed &&
+        change.todo.listId === listId
+          ? [change.todoId]
+          : [],
+      ),
+    todos,
+  });
 }
 
 export function retryChange(change: TodoChange) {
@@ -134,14 +226,24 @@ export function retryChange(change: TodoChange) {
 }
 
 /** Gives up on a refused change. A new todo takes its later changes with it. */
-export function discardChange({ id, todoId, type }: TodoChange) {
+export function discardChange(change: TodoChange) {
   removeChanges(
-    type === "create"
+    isCreate(change)
       ? useOfflineStore
           .getState()
-          .changes.filter((change) => change.todoId === todoId)
-          .map((change) => change.id)
-      : [id],
+          .changes.filter((other) => isSameTodo(other, change))
+          .map(({ id }) => id)
+      : [change.id],
+  );
+}
+
+function isCreate(change: TodoChange) {
+  return change.type === "create" || change.type === "createRecipe";
+}
+
+function isSameTodo(first: TodoChange, second: TodoChange) {
+  return (
+    "todoId" in first && "todoId" in second && first.todoId === second.todoId
   );
 }
 
@@ -194,12 +296,11 @@ function getNextChange() {
   }
 
   return changes.find(
-    ({ error, todoId }) =>
-      !error &&
+    (change) =>
+      !change.error &&
       // Nothing can be done yet with a todo the server refused to create.
       !changes.some(
-        (change) =>
-          change.type === "create" && change.error && change.todoId === todoId,
+        (other) => other.error && isCreate(other) && isSameTodo(other, change),
       ),
   );
 }
@@ -222,13 +323,19 @@ async function sendChange(change: TodoChange) {
     .getState()
     .changes.find(({ id }) => id === change.id);
 
+  // Edited again while it was being sent. The next edit builds on this one.
   if (
     change.type === "note" &&
     latest?.type === "note" &&
-    compareValues(latest.value, change.value) !== 0
+    !isSameJson(latest.value, change.value)
   ) {
-    // Edited again while it was being sent.
     replaceChange({ ...latest, base: change.value });
+  } else if (
+    change.type === "recipe" &&
+    latest?.type === "recipe" &&
+    !isSameJson(latest.value, change.value)
+  ) {
+    replaceChange({ ...latest, base: getRecipeContent(change.value) });
   } else {
     removeChanges([change.id]);
   }
@@ -236,45 +343,100 @@ async function sendChange(change: TodoChange) {
   return true;
 }
 
-function callMutation(change: TodoChange) {
-  const { todoId } = change;
+// Queued values are stored as JSON, so this is how they compare.
+function isSameJson(first: unknown, second: unknown) {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
 
+function callMutation(change: TodoChange) {
   switch (change.type) {
     case "create":
-      return convex.mutation(api.mutations.todos.create, {
+      return change.fromRecipe
+        ? convex.mutation(api.mutations.todos.createFromRecipe, {
+            ...change.fromRecipe,
+            listId: change.listId,
+            title: getTodoTitleText(change.title),
+            clientId: change.todoId,
+          })
+        : convex.mutation(api.mutations.todos.create, {
+            listId: change.listId,
+            title: change.title,
+            clientId: change.todoId,
+          });
+    case "createRecipe":
+      return convex.mutation(api.mutations.recipes.create, {
         listId: change.listId,
-        title: change.title,
-        clientId: todoId,
+        text: change.sourceUrl ?? change.title,
+        clientId: change.todoId,
       });
     case "setCompleted":
       return convex.mutation(api.mutations.todos.setCompleted, {
-        todoId,
+        todoId: change.todoId,
         completed: change.completed,
       });
     case "remove":
-      return convex.mutation(api.mutations.todos.remove, { todoId });
+      return convex.mutation(api.mutations.todos.remove, {
+        todoId: change.todoId,
+      });
     case "rename":
       return convex.mutation(api.mutations.todos.rename, {
-        todoId,
+        todoId: change.todoId,
         title: change.title,
       });
     case "note":
       return convex.mutation(api.mutations.todos.updateDescription, {
-        todoId,
+        todoId: change.todoId,
         description: change.value,
         expectedDescription: change.base ?? null,
       });
     case "reposition":
       return convex.mutation(api.mutations.todos.reposition, {
-        todoId,
+        todoId: change.todoId,
         anchorTodoId: change.anchorTodoId,
         placement: change.placement,
       });
     case "move":
       return convex.mutation(api.mutations.todos.move, {
-        todoId,
+        todoId: change.todoId,
         targetSectionId: change.targetSectionId,
         targetIndex: change.targetIndex,
+      });
+    case "recipe":
+      return convex.mutation(api.mutations.recipes.updateContent, {
+        todoId: change.todoId,
+        ...change.value,
+        expected: change.base,
+      });
+    case "clearCompleted":
+    case "uncheckCompleted":
+      return convex.mutation(api.mutations.todos[change.type], {
+        listId: change.listId,
+        requestedAt: change.requestedAt,
+        todoIds: change.todoIds,
+      });
+    case "renameList":
+      return convex.mutation(api.mutations.todoLists.rename, {
+        listId: change.listId,
+        title: change.title,
+      });
+    case "setListEmoji":
+      return convex.mutation(api.mutations.todoLists.updateEmoji, {
+        listId: change.listId,
+        emoji: change.emoji,
+      });
+    case "reorderLists":
+      return convex.mutation(api.mutations.todoLists.reorder, {
+        listIds: change.listIds,
+      });
+    case "renameSection":
+      return convex.mutation(api.mutations.todoSections.rename, {
+        sectionId: change.sectionId,
+        title: change.title,
+      });
+    case "reorderSections":
+      return convex.mutation(api.mutations.todoSections.reorder, {
+        listId: change.listId,
+        sectionIds: change.sectionIds,
       });
   }
 }
@@ -282,9 +444,12 @@ function callMutation(change: TodoChange) {
 /** Typed text is kept for the user to decide on. Other changes are undone. */
 function handleRefusal(change: TodoChange, error: unknown) {
   const key = getAppErrorKey(error);
-  const isGone = key === "todoNotFound" || key === "listNotFound";
+  const isGone = key != null && GONE_ERRORS.has(key);
 
-  if (change.type === "create" || (change.type === "note" && !isGone)) {
+  if (
+    isCreate(change) ||
+    ((change.type === "note" || change.type === "recipe") && !isGone)
+  ) {
     const latest = useOfflineStore
       .getState()
       .changes.find(({ id }) => id === change.id);
@@ -295,23 +460,60 @@ function handleRefusal(change: TodoChange, error: unknown) {
     return;
   }
 
-  if (change.type === "note" || change.type === "rename") {
-    if (isGone) {
-      const { title } =
-        change.type === "rename"
-          ? change
-          : (findTodoDetail(getView(useOfflineStore.getState()), change.todoId)
-              ?.todo ?? {});
-      toast.error(getT().sync.todoGone(title && getTodoTitleText(title)));
-    } else {
+  switch (change.type) {
+    case "note":
+    case "recipe":
+    case "rename":
+    case "renameList":
+    case "renameSection":
+      if (isGone) {
+        toast.error(getT().sync.todoGone(getChangedTitle(change)));
+      } else {
+        useTodoErrorStore.getState().setUnknownErrorMessage(error);
+      }
+      break;
+    case "reposition":
+    case "move":
+      // The list shows where the todo is now.
+      break;
+    case "reorderLists":
+    case "reorderSections":
       useTodoErrorStore.getState().setUnknownErrorMessage(error);
-    }
-  } else if (!key && change.type !== "reposition" && change.type !== "move") {
-    // With a key, someone else changed the todo first and the list shows it.
-    useTodoErrorStore.getState().setUnknownErrorMessage(error);
+      break;
+    default:
+      // With a key, someone else changed it first and the list shows it.
+      if (!key) {
+        useTodoErrorStore.getState().setUnknownErrorMessage(error);
+      }
   }
 
   removeChanges([change.id]);
+}
+
+const GONE_ERRORS = new Set<AppErrorKey>([
+  "todoNotFound",
+  "listNotFound",
+  "sectionNotFound",
+  "recipeNotFound",
+]);
+
+/** The name of what an edit was for, as far as this device knows it. */
+function getChangedTitle(
+  change: TodoChangeOf<
+    "note" | "recipe" | "rename" | "renameList" | "renameSection"
+  >,
+) {
+  if (change.type === "renameList" || change.type === "renameSection") {
+    return change.title;
+  }
+
+  const title =
+    change.type === "rename"
+      ? change.title
+      : findOpenedDetail(getView(useOfflineStore.getState()), change.todoId)
+          ?.todo.title;
+
+  return title && getTodoTitleText(title);
 }
 
 // --- When to sync ----------------------------------------------------------

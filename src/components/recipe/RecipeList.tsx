@@ -18,6 +18,7 @@ import type {
 } from "@/types";
 import {
   getServingCount,
+  getTodoKey,
   getTodoTitleText,
   normalizeRecipeSearch,
 } from "@/utils";
@@ -183,7 +184,7 @@ function RecipeGallery({
         ) : (
           <ul className="grid grid-cols-2 gap-3 px-1 @xl:grid-cols-3 @4xl:grid-cols-4">
             {matches.map((item) => (
-              <li key={item._id} className="min-w-0">
+              <li key={getTodoKey(item)} className="min-w-0">
                 <RecipeCard item={item} />
               </li>
             ))}
@@ -267,7 +268,7 @@ function RecipeShelfRow({
       >
         {shelf.recipes.map((item) => (
           <li
-            key={item._id}
+            key={getTodoKey(item)}
             className="w-[41%] shrink-0 snap-start @xl:w-[28%] @4xl:w-[21%]"
           >
             <RecipeCard item={item} compact />
@@ -329,7 +330,7 @@ function RecipeCard({
         const locationState =
           location.state as TodoWorkspaceLocationState | null;
 
-        void navigate(`/home/todos/${item._id}`, {
+        void navigate(`/home/todos/${getTodoKey(item)}`, {
           state: {
             selectedListId: item.listId,
             openRecipeShelf: locationState?.openRecipeShelf,

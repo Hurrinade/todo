@@ -6,11 +6,12 @@ import { discardChange, retryChange } from "@/lib/todo-sync";
 import { useOfflineStore } from "@/stores";
 import { getView } from "@/stores/offline/offline-store";
 import type { TodoChange } from "@/types";
-import { findTodoDetail, getTodoTitleText } from "@/utils";
+import { findOpenedDetail, getTodoTitleText } from "@/utils";
 
 /**
- * New todos and notes the server refused, such as one for a list that was
- * deleted in the meantime. They stay until the user decides, so no text is lost.
+ * New todos and recipes, notes and recipe edits the server refused, such as one
+ * for a list that was deleted in the meantime. They stay until the user decides,
+ * so no text is lost.
  */
 export function TodoFailedChanges() {
   const changes = useOfflineStore((state) => state.changes);
@@ -39,10 +40,10 @@ function FailedChange({
   const t = useT();
   const reason =
     error === "unexpected" ? t.common.somethingWentWrong : t.errors[error];
-  const noteTitle = useOfflineStore((state) => {
+  const isEdit = change.type === "note" || change.type === "recipe";
+  const editedTitle = useOfflineStore((state) => {
     const title =
-      change.type === "note" &&
-      findTodoDetail(getView(state), change.todoId)?.todo.title;
+      isEdit && findOpenedDetail(getView(state), change.todoId)?.todo.title;
 
     return title ? getTodoTitleText(title) : null;
   });
@@ -52,14 +53,18 @@ function FailedChange({
       <span className="min-w-0 flex-1 basis-48 wrap-anywhere text-destructive">
         {change.type === "create"
           ? `${t.sync.todoNotAdded(getTodoTitleText(change.title))} ${reason}`
-          : noteTitle
-            ? t.sync.noteOf(noteTitle, reason)
-            : reason}
+          : change.type === "createRecipe"
+            ? `${t.sync.todoNotAdded(change.title)} ${reason}`
+            : editedTitle
+              ? t.sync.editOf(editedTitle, reason)
+              : reason}
       </span>
-      {change.type === "note" ? (
-        // The note editor shows both ways to settle it.
+      {isEdit ? (
+        // The open todo or recipe shows both ways to settle it.
         <Button asChild size="mobile" variant="outline">
-          <Link to={`/home/todos/${change.todoId}`}>{t.sync.openNote}</Link>
+          <Link to={`/home/todos/${change.todoId}`}>
+            {change.type === "note" ? t.sync.openNote : t.sync.openRecipe}
+          </Link>
         </Button>
       ) : (
         <>

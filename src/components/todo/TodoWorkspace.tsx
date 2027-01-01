@@ -1,6 +1,5 @@
 import { api } from "@convex/_generated/api";
-import { MAX_RECIPE_URL_LENGTH } from "@convex/shared/recipe";
-import { createClientTodoId } from "@convex/shared/todo";
+import { createClientTodoId, normalizeSectionTitle } from "@convex/shared/todo";
 import { useConvexAuth, useMutation } from "convex/react";
 import { CircleSlash } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -41,6 +40,7 @@ import {
   createTodoTitleContent,
   getTodoKey,
   MAX_TODO_TITLE_LENGTH,
+  parseNewRecipe,
 } from "@/utils";
 
 type Draft = { title: string; error?: string };
@@ -55,19 +55,13 @@ export function TodoWorkspace({
   const lists = listResult ?? [];
 
   const createSection = useMutation(api.mutations.todoSections.create);
-  const renameSection = useMutation(api.mutations.todoSections.rename);
-  const reorderSections = useMutation(api.mutations.todoSections.reorder);
-  const createRecipe = useMutation(api.mutations.recipes.create);
   const navigate = useNavigate();
 
   const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const [drafts, setDrafts] = useState<Record<string, Draft[]>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
   const activeList = getActiveList(lists, activeListId);
-  const [current, waiting] = activeList ? (drafts[activeList._id] ?? []) : [];
-  const newTodoTitle = current?.title ?? "";
-  const createTodoError =
-    current?.error ?? (waiting ? `${waiting.error} “${waiting.title}”` : null);
+  const draft = activeList ? drafts[activeList._id] : undefined;
 
   const errorMessage = useTodoErrorStore((state) => state.errorMessage);
   const clearErrorMessage = useTodoErrorStore(
@@ -98,62 +92,55 @@ export function TodoWorkspace({
   const sections = useMemo(() => sectionResult ?? [], [sectionResult]);
   const todos = useMemo(() => todoResult ?? [], [todoResult]);
 
-  // Each list keeps its own draft. Failed recipes wait behind the current text
-  // and return to the input as soon as it is submitted. Todos can't fail here:
-  // they are queued on the device, and TodoFailedChanges shows refused ones.
+  // Each list keeps its own draft. Only text that can't be a recipe is refused
+  // here. Anything else is queued, and TodoFailedChanges shows what the server
+  // refused.
   const handleCreateTodo = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const submittedTitle = newTodoTitle.trim();
-    const isRecipeList = activeList?.kind === "recipe";
-    const maxLength = isRecipeList
-      ? MAX_RECIPE_URL_LENGTH
-      : MAX_TODO_TITLE_LENGTH;
+    const title = draft?.title.trim();
 
-    if (!activeList || !submittedTitle || submittedTitle.length > maxLength) {
-      return false;
-    }
-
-    if (isRecipeList && !isOnline) {
-      setErrorMessage(t.common.offlineAction);
+    if (!activeList || !title) {
       return false;
     }
 
     clearErrorMessage();
     const listId = activeList._id;
-    setDrafts((prev) => ({ ...prev, [listId]: prev[listId].slice(1) }));
+    const todoId = createClientTodoId();
 
-    if (!isRecipeList) {
-      queueChange({
-        type: "create",
-        todoId: createClientTodoId(),
-        listId,
-        title: createTodoTitleContent(submittedTitle),
-      });
-      return true;
-    }
+    if (activeList.kind === "recipe") {
+      try {
+        const recipe = parseNewRecipe(title);
+        queueChange({ type: "createRecipe", todoId, listId, ...recipe });
 
-    const form = event.currentTarget;
-    createRecipe({ listId, text: submittedTitle })
-      .then((result) => {
         // A recipe typed by hand opens so it can be written in.
-        if (result.kind === "manual" && form.isConnected) {
-          void navigate(`/home/todos/${result.todoId}`, {
+        if (!recipe.sourceUrl) {
+          void navigate(`/home/todos/${todoId}`, {
             state: { selectedListId: listId },
           });
         }
-      })
-      .catch((error: unknown) => {
-        const failed = {
-          title: submittedTitle,
-          error: translateAppError(error, t) ?? t.recipe.saveFailed,
-        };
+      } catch (error) {
         setDrafts((prev) => ({
           ...prev,
-          [listId]: [...prev[listId], failed],
+          [listId]: {
+            title,
+            error: translateAppError(error, t) ?? t.recipe.saveFailed,
+          },
         }));
+        return false;
+      }
+    } else if (title.length <= MAX_TODO_TITLE_LENGTH) {
+      queueChange({
+        type: "create",
+        todoId,
+        listId,
+        title: createTodoTitleContent(title),
       });
+    } else {
+      return false;
+    }
 
+    setDrafts((prev) => ({ ...prev, [listId]: undefined }));
     return true;
   };
 
@@ -161,11 +148,8 @@ export function TodoWorkspace({
     if (!activeList) {
       return;
     }
-    const listId = activeList._id;
-    setDrafts((prev) => {
-      const queued = prev[listId]?.slice(1) ?? [];
-      return { ...prev, [listId]: title ? [{ title }, ...queued] : queued };
-    });
+
+    setDrafts((prev) => ({ ...prev, [activeList._id]: { title } }));
     clearErrorMessage();
   };
 
@@ -204,42 +188,29 @@ export function TodoWorkspace({
     }
   };
 
-  const handleRenameSection = async (
-    sectionId: TodoSection["_id"],
-    title: string,
-  ) => {
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
+  const handleRenameSection = ({ _id, listId }: TodoSection, title: string) => {
     clearErrorMessage();
 
     try {
-      await renameSection({ sectionId, title });
+      queueChange({
+        type: "renameSection",
+        listId,
+        sectionId: _id,
+        title: normalizeSectionTitle(title),
+      });
     } catch (error) {
       setUnknownErrorMessage(error);
-      throw error;
     }
   };
 
-  const handleReorderSections = async (sectionIds: TodoSection["_id"][]) => {
-    if (!activeList || activeList.kind !== "sectioned") {
-      return;
-    }
-
-    if (!isOnline) {
-      setErrorMessage(t.common.offlineAction);
-      return;
-    }
-
-    clearErrorMessage();
-
-    try {
-      await reorderSections({ listId: activeList._id, sectionIds });
-    } catch (error) {
-      setUnknownErrorMessage(error);
-      throw error;
+  const handleReorderSections = (sectionIds: TodoSection["_id"][]) => {
+    if (activeList) {
+      clearErrorMessage();
+      queueChange({
+        type: "reorderSections",
+        listId: activeList._id,
+        sectionIds,
+      });
     }
   };
 
@@ -298,9 +269,8 @@ export function TodoWorkspace({
             todoResult={todoResult}
             detailPanel={detailPanel}
             errorMessage={errorMessage}
-            createTodoError={createTodoError}
-            canCreate={isOnline || activeList?.kind !== "recipe"}
-            newTodoTitle={newTodoTitle}
+            createTodoError={draft?.error ?? null}
+            newTodoTitle={draft?.title ?? ""}
             onCreateSection={handleCreateSection}
             onCreateTodo={handleCreateTodo}
             onDeleteTodo={handleDeleteTodo}
@@ -328,7 +298,6 @@ type TodoWorkspaceContentProps = {
   detailPanel?: ReactNode;
   errorMessage: string | null;
   createTodoError: string | null;
-  canCreate: boolean;
   newTodoTitle: string;
   onCreateSection: (title: string) => Promise<void>;
   onCreateTodo: (event: React.SubmitEvent<HTMLFormElement>) => boolean;
@@ -338,11 +307,8 @@ type TodoWorkspaceContentProps = {
     targetSectionId: TodoSection["_id"],
     targetIndex: number,
   ) => void;
-  onRenameSection: (
-    sectionId: TodoSection["_id"],
-    title: string,
-  ) => Promise<void>;
-  onReorderSections: (sectionIds: TodoSection["_id"][]) => Promise<void>;
+  onRenameSection: (section: TodoSection, title: string) => void;
+  onReorderSections: (sectionIds: TodoSection["_id"][]) => void;
   onRepositionTodo: TodoTaskListProps["onRepositionTodo"];
   onTodoTitleChange: (title: string) => void;
   onToggleTodo: (todo: TodoListItem) => void;
@@ -359,7 +325,6 @@ function TodoWorkspaceContent({
   detailPanel,
   errorMessage,
   createTodoError,
-  canCreate,
   newTodoTitle,
   onCreateSection,
   onCreateTodo,
@@ -458,7 +423,6 @@ function TodoWorkspaceContent({
                 key={activeList._id}
                 title={newTodoTitle}
                 createError={createTodoError}
-                canSubmit={canCreate}
                 variant={activeList.kind === "recipe" ? "recipe" : "todo"}
                 onTitleChange={onTodoTitleChange}
                 onCreateTodo={onCreateTodo}

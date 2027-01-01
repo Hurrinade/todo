@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
-import { useNetworkStore } from "@/stores";
 import type { TodoListItem, TodoSection } from "@/types";
 import { getTodoKey } from "@/utils";
 
@@ -25,10 +24,7 @@ type SortableTodoSectionProps = {
   todos: TodoListItem[];
   onToggleTodo: (todo: TodoListItem) => void;
   onDeleteTodo: (todo: TodoListItem) => void;
-  onRenameSection: (
-    sectionId: TodoSection["_id"],
-    title: string,
-  ) => Promise<void>;
+  onRenameSection: (section: TodoSection, title: string) => void;
 };
 
 export function SortableTodoSection({
@@ -39,9 +35,8 @@ export function SortableTodoSection({
   onDeleteTodo,
   onRenameSection,
 }: SortableTodoSectionProps) {
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const [draftTitle, setDraftTitle] = useState(section.title);
+  const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const {
     ref: sectionRef,
     handleRef: sectionHandleRef,
@@ -53,7 +48,6 @@ export function SortableTodoSection({
     type: "section",
     // Sections wrap their todos, so todo targets must win collisions.
     collisionPriority: CollisionPriority.Low,
-    disabled: !isOnline,
     data: {
       type: "section",
       sectionId: section._id,
@@ -70,21 +64,13 @@ export function SortableTodoSection({
     },
   });
 
-  const handleSubmit = async (event: React.SyntheticEvent) => {
-    event.preventDefault();
+  const saveTitle = () => {
+    const title = draftTitle?.trim();
 
-    if (
-      section.isDefault ||
-      !draftTitle.trim() ||
-      draftTitle.trim() === section.title
-    ) {
-      return;
-    }
+    setDraftTitle(null);
 
-    try {
-      await onRenameSection(section._id, draftTitle);
-    } catch {
-      // Do nothing
+    if (title && title !== section.title && !section.isDefault) {
+      onRenameSection(section, title);
     }
   };
 
@@ -102,7 +88,6 @@ export function SortableTodoSection({
             type="button"
             variant="ghost"
             size="icon-mobile-sm"
-            disabled={!isOnline}
             aria-label={t.todos.reorderSection}
             className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
             ref={sectionHandleRef}
@@ -113,13 +98,16 @@ export function SortableTodoSection({
           <Input
             aria-label={t.todos.sectionTitle}
             // The default section is named by the app, in its language.
-            value={section.isDefault ? t.todos.otherSection : draftTitle}
+            value={
+              section.isDefault
+                ? t.todos.otherSection
+                : (draftTitle ?? section.title)
+            }
             readOnly={section.isDefault}
-            disabled={!isOnline}
             onChange={(event) => {
               setDraftTitle(event.target.value);
             }}
-            onBlur={handleSubmit}
+            onBlur={saveTitle}
             className="h-11 min-w-0 flex-1 border-none bg-transparent! p-0! text-base! pointer-fine:text-sm! font-semibold outline-none pointer-fine:h-8 focus-visible:ring-0"
           />
           <AccordionTrigger

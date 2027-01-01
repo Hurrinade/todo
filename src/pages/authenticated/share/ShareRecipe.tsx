@@ -1,14 +1,12 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeLinkLabel, normalizeRecipeUrl } from "@convex/shared/recipe";
-import { useMutation, useQuery } from "convex/react";
+import { createClientTodoId } from "@convex/shared/todo";
 import { ChefHat } from "lucide-react";
-import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { useT } from "@/hooks";
-import { translateAppError } from "@/i18n";
-import { useNetworkStore } from "@/stores";
+import { useOfflineQuery, useT } from "@/hooks";
+import { queueChange } from "@/lib/todo-sync";
 import type { TodoListSummary } from "@/types";
 
 /**
@@ -19,14 +17,8 @@ import type { TodoListSummary } from "@/types";
 export default function ShareRecipe() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const isOnline = useNetworkStore((state) => state.isOnline);
   const t = useT();
-  const lists = useQuery(api.queries.todoLists.list);
-  const createRecipe = useMutation(api.mutations.recipes.create);
-  const [savingListId, setSavingListId] = useState<
-    TodoListSummary["_id"] | null
-  >(null);
-  const [error, setError] = useState<string | null>(null);
+  const lists = useOfflineQuery(api.queries.todoLists.list, {});
   const sharedUrl = getSharedUrl(searchParams);
   const recipeLists = lists?.filter((list) => list.kind === "recipe");
 
@@ -37,25 +29,16 @@ export default function ShareRecipe() {
     });
   };
 
-  const handleSave = async (listId: TodoListSummary["_id"]) => {
-    if (!sharedUrl) {
-      return;
-    }
-
-    if (!isOnline) {
-      setError(t.common.offlineAction);
-      return;
-    }
-
-    setError(null);
-    setSavingListId(listId);
-
-    try {
-      await createRecipe({ listId, text: sharedUrl });
+  const handleSave = (listId: TodoListSummary["_id"]) => {
+    if (sharedUrl) {
+      queueChange({
+        type: "createRecipe",
+        todoId: createClientTodoId(),
+        listId,
+        title: getRecipeLinkLabel(sharedUrl),
+        sourceUrl: sharedUrl,
+      });
       openList(listId);
-    } catch (saveError) {
-      setError(translateAppError(saveError, t) ?? t.recipe.saveFailed);
-      setSavingListId(null);
     }
   };
 
@@ -86,33 +69,21 @@ export default function ShareRecipe() {
               <li key={list._id}>
                 <button
                   type="button"
-                  disabled={savingListId != null}
                   onClick={() => {
-                    void handleSave(list._id);
+                    handleSave(list._id);
                   }}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-card px-4 text-left font-semibold text-card-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40 disabled:opacity-60"
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-card px-4 text-left font-semibold text-card-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
                 >
                   <span aria-hidden="true" className="text-lg leading-none">
                     {list.emoji ?? <ChefHat className="size-5" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{list.title}</span>
-                  {savingListId === list._id ? (
-                    <span className="text-sm font-normal text-muted-foreground">
-                      {t.share.saving}
-                    </span>
-                  ) : null}
                 </button>
               </li>
             ))}
           </ul>
         </section>
       )}
-
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
 
       <Button
         type="button"

@@ -34,24 +34,33 @@ const Invite = lazyPage(() => import("@/pages/unauthenticated/invite/Invite"));
 const SESSION_KEY = `__convexAuthRefreshToken_${envConfig.convexUrl.replace(/[^a-zA-Z0-9]/g, "")}`;
 
 /**
- * Whether Home can mount before the server confirms the stored session. A
- * sign-in callback has to stay in the URL until the auth client reads it.
+ * Whether a page that shows the copy on this device can mount before the server
+ * confirms the stored session. A sign-in callback has to stay in the URL until
+ * the auth client reads it. Shared links arrive in the URL too, but on a page
+ * that sign-in never returns to.
  */
-function canMountHomeEarly({ search, hash }: Location) {
-  return !search && !hash && localStorage.getItem(SESSION_KEY) != null;
+function canMountEarly({ pathname, search, hash }: Location) {
+  return (
+    (pathname === "/share" || (!search && !hash)) &&
+    localStorage.getItem(SESSION_KEY) != null
+  );
+}
+
+function hasOfflineCopy({ pathname }: Location) {
+  return pathname.startsWith("/home") || pathname === "/share";
 }
 
 function ProtectedRoutes() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const location = useLocation();
-  // Deferred, so waiting for the code of Home does not show a loading page.
+  // Deferred, so waiting for the code of a page does not show a loading page.
   const mountEarly = useDeferredValue(
-    location.pathname.startsWith("/home") && canMountHomeEarly(location),
+    hasOfflineCopy(location) && canMountEarly(location),
     false,
   );
 
-  // Home shows the copy on this device until the session is confirmed. Mounting
-  // it now also sends its queries together with the session.
+  // These pages show the copy on this device until the session is confirmed.
+  // Mounting them now also sends their queries together with the session.
   if (isLoading) {
     return mountEarly ? <Outlet /> : null;
   }
@@ -67,7 +76,7 @@ function StartPage() {
   const { isLoading } = useConvexAuth();
   const location = useLocation();
 
-  if (isLoading && canMountHomeEarly(location)) {
+  if (isLoading && canMountEarly(location)) {
     return <Navigate to="/home" replace />;
   }
 
@@ -103,14 +112,14 @@ function App() {
   );
 }
 
-/** Covers the app until the session is confirmed, unless Home has a copy to show. */
+/** Covers the app until the session is confirmed, unless there is a copy to show. */
 function SessionLoading() {
-  const { pathname } = useLocation();
+  const location = useLocation();
   const hasCopy = useOfflineStore(
     (state) => getResultKey(api.queries.todoLists.list, {}) in state.results,
   );
 
-  if (hasCopy && pathname.startsWith("/home")) {
+  if (hasCopy && hasOfflineCopy(location)) {
     return null;
   }
 
