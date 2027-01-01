@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import {
   requireAppUserId,
@@ -8,6 +7,7 @@ import {
   requireOwnerListAccess,
   resolveLegacyOwner,
 } from "../shared/auth";
+import { requireClientId, resolveListId } from "../shared/clientId";
 import { appError, requireId } from "../shared/errors";
 import {
   DEFAULT_TODO_SECTION_TITLE,
@@ -24,10 +24,22 @@ export const create = mutation({
     title: v.string(),
     emoji: v.optional(v.string()),
     kind: todoListKindValidator,
+    // Repeating a create with the same client ID returns the first list. Older
+    // versions of the app omit it.
+    clientId: v.optional(v.string()),
   },
   returns: v.id("todoLists"),
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+
+    if (args.clientId !== undefined) {
+      const saved = await resolveListId(ctx, requireClientId(args.clientId));
+
+      if (saved) {
+        await requireListAccess(ctx, saved, userId);
+        return saved;
+      }
+    }
 
     return createTodoList(ctx, userId, args);
   },
@@ -56,9 +68,10 @@ export const remove = mutation({
   },
 });
 
+// The app queues these changes too, so they also take client IDs.
 export const rename = mutation({
   args: {
-    listId: v.id("todoLists"),
+    listId: v.string(),
     title: v.string(),
   },
   handler: async (ctx, args) => {
@@ -86,16 +99,16 @@ export const renameForUser = internalMutation({
 
 export const updateEmoji = mutation({
   args: {
-    listId: v.id("todoLists"),
+    listId: v.string(),
     emoji: v.string(),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    await requireListAccess(ctx, args.listId, userId);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
 
     const emoji = normalizeTodoListEmoji(args.emoji);
 
-    await ctx.db.patch(args.listId, {
+    await ctx.db.patch(listId, {
       emoji: emoji || undefined,
       updatedAt: Date.now(),
     });
@@ -104,11 +117,14 @@ export const updateEmoji = mutation({
 
 export const reorder = mutation({
   args: {
-    listIds: v.array(v.id("todoLists")),
+    listIds: v.array(v.string()),
   },
   returns: v.null(),
-  handler: async (ctx, { listIds }) => {
+  handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const listIds = await Promise.all(
+      args.listIds.map((id) => resolveListId(ctx, id)),
+    );
     const memberships = await ctx.db
       .query("todoListUsers")
       .withIndex("by_user_id", (q) => q.eq("userId", userId))
@@ -117,7 +133,9 @@ export const reorder = mutation({
 
     if (
       memberships.length !== listIds.length ||
-      positions.size !== listIds.length
+      positions.size !== listIds.length ||
+      // A list that is gone, or was never here.
+      positions.has(null)
     ) {
       throw appError(
         "conflict",
@@ -151,6 +169,7 @@ async function createTodoList(
     title: string;
     emoji?: string;
     kind: TodoListKind;
+    clientId?: string;
   },
 ) {
   // An MCP request may authenticate before an approved identity link commits.
@@ -177,6 +196,7 @@ async function createTodoList(
     completedTodoCount: 0,
     memberCount: 1,
     updatedAt: now,
+    clientId: args.clientId,
   });
 
   if (args.kind === "sectioned") {
@@ -186,6 +206,7 @@ async function createTodoList(
       order: 0,
       isDefault: true,
       updatedAt: now,
+      clientId: args.clientId,
     });
   }
 
@@ -195,10 +216,10 @@ async function createTodoList(
 async function renameTodoList(
   ctx: MutationCtx,
   userId: string,
-  listId: Id<"todoLists">,
+  id: string,
   title: string,
 ) {
-  await requireListAccess(ctx, listId, userId);
+  const { listId } = await requireListAccess(ctx, id, userId);
   const normalizedTitle = normalizeTodoTitle(title);
 
   await ctx.db.patch(listId, {

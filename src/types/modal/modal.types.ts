@@ -21,7 +21,8 @@ export type CreateTodoListModalValues = {
 };
 
 export type CreateTodoListModalPayload = {
-  onSubmit: (values: CreateTodoListModalValues) => Promise<boolean>;
+  /** Returns false when the list can't be created like this. */
+  onSubmit: (values: CreateTodoListModalValues) => boolean;
 };
 
 export type ModalPayloadMap = {

@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeHost, getRecipeLinkLabel } from "@convex/shared/recipe";
-import { createClientTodoId } from "@convex/shared/todo";
+import { createClientId } from "@convex/shared/clientId";
 import { useConvex, useMutation } from "convex/react";
 import {
   ArrowLeft,
@@ -51,7 +51,8 @@ import {
 import type { RecipeDetailViewProps, TodoRecipe } from "@/types";
 import {
   createTodoTitleContent,
-  getTodoKey,
+  getStableId,
+  hasId,
   getServingCount,
   getTodoTitleText,
   MAX_TODO_TITLE_LENGTH,
@@ -106,7 +107,7 @@ export function RecipeDetailView({
     : undefined;
   const title = (
     <TodoDetailTitle
-      key={`${getTodoKey(todo)}-${JSON.stringify(todo.title)}`}
+      key={`${getStableId(todo)}-${JSON.stringify(todo.title)}`}
       todo={todo}
       onRenameTodo={onRenameTodo}
       className={cn(
@@ -185,7 +186,7 @@ export function RecipeDetailView({
 
         {isEditing ? (
           <RecipeEditor
-            todoId={getTodoKey(todo)}
+            todoId={getStableId(todo)}
             recipe={recipe}
             onDone={() => {
               setIsEditing(false);
@@ -193,7 +194,7 @@ export function RecipeDetailView({
           />
         ) : (
           <>
-            <RecipeSyncError todoId={getTodoKey(todo)} />
+            <RecipeSyncError todoId={getStableId(todo)} />
             <RecipeStatus
               todoId={todo._id}
               recipe={recipe}
@@ -227,7 +228,7 @@ export function RecipeDetailView({
             {t.recipe.notes}
           </label>
           <TodoNoteEditor
-            key={getTodoKey(todo)}
+            key={getStableId(todo)}
             todo={todo}
             noteDrafts={noteDrafts}
           />
@@ -288,7 +289,7 @@ function RecipeHeader({
       allowOffline: true,
       onConfirm: () => {
         onClose();
-        queueChange({ type: "remove", todoId: getTodoKey(todo) });
+        queueChange({ type: "remove", todoId: getStableId(todo) });
       },
     });
   };
@@ -642,7 +643,8 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
   const lines = recipe.ingredients.map(splitIngredientQuantity);
   const shoppingLists = lists?.filter((list) => list.kind !== "recipe") ?? [];
   const targetList =
-    shoppingLists.find((list) => list._id === savedListId) ?? shoppingLists[0];
+    shoppingLists.find((list) => savedListId && hasId(list, savedListId)) ??
+    shoppingLists[0];
 
   if (!hasLines) {
     return null;
@@ -777,7 +779,7 @@ function RecipeIngredients({ recipe }: { recipe: TodoRecipe }) {
                   onClick={() => {
                     queueChange({
                       type: "create",
-                      todoId: createClientTodoId(),
+                      todoId: createClientId<"todos">(),
                       listId: targetList._id,
                       // Recipe lines can be longer than a todo title.
                       title: createTodoTitleContent(

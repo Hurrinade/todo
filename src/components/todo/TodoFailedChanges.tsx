@@ -9,9 +9,9 @@ import type { TodoChange } from "@/types";
 import { findOpenedDetail, getTodoTitleText } from "@/utils";
 
 /**
- * New todos and recipes, notes and recipe edits the server refused, such as one
- * for a list that was deleted in the meantime. They stay until the user decides,
- * so no text is lost.
+ * New todos, recipes, lists and sections, notes and recipe edits the server
+ * refused, such as one for a list that was deleted in the meantime. They stay
+ * until the user decides, so no text is lost.
  */
 export function TodoFailedChanges() {
   const changes = useOfflineStore((state) => state.changes);
@@ -53,7 +53,9 @@ function FailedChange({
       <span className="min-w-0 flex-1 basis-48 wrap-anywhere text-destructive">
         {change.type === "create"
           ? `${t.sync.todoNotAdded(getTodoTitleText(change.title))} ${reason}`
-          : change.type === "createRecipe"
+          : change.type === "createRecipe" ||
+              change.type === "createList" ||
+              change.type === "createSection"
             ? `${t.sync.todoNotAdded(change.title)} ${reason}`
             : editedTitle
               ? t.sync.editOf(editedTitle, reason)

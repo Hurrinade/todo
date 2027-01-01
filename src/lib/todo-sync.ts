@@ -1,7 +1,7 @@
 import { api } from "@convex/_generated/api";
 import { getAppErrorKey, type AppErrorKey } from "@convex/shared/errors";
 import { getRecipeContent, type RecipeContent } from "@convex/shared/recipe";
-import type { FunctionReference } from "convex/server";
+import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { toast } from "sonner";
 
 import { convex } from "@/lib/convex-client";
@@ -25,13 +25,19 @@ import type {
   TodoChangeOf,
   TodoEdit,
   TodoListItem,
+  TodoListSummary,
   TodoNoteContent,
 } from "@/types";
-import { findOpenedDetail } from "@/utils/todo/todo-changes";
+import {
+  findOpenedDetail,
+  getNewListResults,
+  hasId,
+} from "@/utils/todo/todo-changes";
 import { getTodoTitleText } from "@/utils/todo/todo-title-utils";
 
-// Changes to todos, recipes, lists and sections go through the queue, online too. That way there is one
-// path, and a connection that only looks fine can't lose anything.
+// Changes to todos, recipes, lists and sections go through the queue, online
+// too. That way there is one path, and a connection that only looks fine can't
+// lose anything.
 
 const SYNC_LOCK = "ritodo:sync";
 
@@ -200,19 +206,19 @@ export function overwriteRecipe({
  */
 export function queueCompletedAction(
   type: "clearCompleted" | "uncheckCompleted",
-  listId: TodoListItem["listId"],
+  list: TodoListSummary,
   todos: TodoListItem[],
 ) {
   queueChange({
     type,
-    listId,
+    listId: list._id,
     requestedAt: Date.now(),
     todoIds: useOfflineStore
       .getState()
       .changes.flatMap((change) =>
         change.type === "setCompleted" &&
         change.completed &&
-        change.todo.listId === listId
+        hasId(list, change.todo.listId)
           ? [change.todoId]
           : [],
       ),
@@ -225,26 +231,77 @@ export function retryChange(change: TodoChange) {
   void sendChanges();
 }
 
-/** Gives up on a refused change. A new todo takes its later changes with it. */
+/**
+ * Gives up on a refused change. Something new takes the changes that need it
+ * along, such as the todos of a new list.
+ */
 export function discardChange(change: TodoChange) {
-  removeChanges(
-    isCreate(change)
-      ? useOfflineStore
-          .getState()
-          .changes.filter((other) => isSameTodo(other, change))
-          .map(({ id }) => id)
-      : [change.id],
-  );
+  removeChanges([
+    ...withDependents(useOfflineStore.getState().changes, [change.id]),
+  ]);
 }
 
-function isCreate(change: TodoChange) {
-  return change.type === "create" || change.type === "createRecipe";
+/** The given changes, and all later ones that need what those create. */
+function withDependents(changes: TodoChange[], changeIds: string[]) {
+  const included = new Set(changeIds);
+  const createdIds = new Set<string>();
+
+  for (const change of changes) {
+    if (getRequiredIds(change).some((id) => createdIds.has(id))) {
+      included.add(change.id);
+    }
+
+    const createdId = getCreatedId(change);
+
+    if (createdId && included.has(change.id)) {
+      createdIds.add(createdId);
+    }
+  }
+
+  return included;
 }
 
-function isSameTodo(first: TodoChange, second: TodoChange) {
-  return (
-    "todoId" in first && "todoId" in second && first.todoId === second.todoId
-  );
+/** The client ID of what a change creates. */
+function getCreatedId(change: TodoChange) {
+  switch (change.type) {
+    case "create":
+    case "createRecipe":
+      return change.todoId;
+    case "createList":
+      return change.listId;
+    case "createSection":
+      return change.sectionId;
+    default:
+      return undefined;
+  }
+}
+
+/** What has to be on the server before a change can be sent. */
+function getRequiredIds(change: TodoChange): string[] {
+  switch (change.type) {
+    case "createList":
+      return [];
+    case "create":
+    case "createRecipe":
+    case "createSection":
+    case "renameList":
+    case "setListEmoji":
+    case "clearCompleted":
+    case "uncheckCompleted":
+      return [change.listId];
+    case "reorderLists":
+      return change.listIds;
+    case "renameSection":
+      return [change.sectionId];
+    case "reorderSections":
+      return [change.listId, ...change.sectionIds];
+    case "move":
+      return [change.todoId, change.targetSectionId];
+    case "reposition":
+      return [change.todoId, change.anchorTodoId];
+    default:
+      return [change.todoId];
+  }
 }
 
 let isSending = false;
@@ -295,14 +352,13 @@ function getNextChange() {
     return undefined;
   }
 
-  return changes.find(
-    (change) =>
-      !change.error &&
-      // Nothing can be done yet with a todo the server refused to create.
-      !changes.some(
-        (other) => other.error && isCreate(other) && isSameTodo(other, change),
-      ),
+  // Nothing can be done yet with something the server refused to create.
+  const waiting = withDependents(
+    changes,
+    changes.flatMap(({ id, error }) => (error ? [id] : [])),
   );
+
+  return changes.find(({ id }) => !waiting.has(id));
 }
 
 /** Returns false when the session has ended, which keeps the queue as it is. */
@@ -319,9 +375,14 @@ async function sendChange(change: TodoChange) {
     return true;
   }
 
-  const latest = useOfflineStore
-    .getState()
-    .changes.find(({ id }) => id === change.id);
+  const { changes, results } = useOfflineStore.getState();
+  const latest = changes.find(({ id }) => id === change.id);
+
+  if (change.type === "createList") {
+    for (const { name, args, value } of getNewListResults(results, change)) {
+      saveResult(makeFunctionReference<"query">(name), args, value);
+    }
+  }
 
   // Edited again while it was being sent. The next edit builds on this one.
   if (
@@ -414,6 +475,13 @@ function callMutation(change: TodoChange) {
         requestedAt: change.requestedAt,
         todoIds: change.todoIds,
       });
+    case "createList":
+      return convex.mutation(api.mutations.todoLists.create, {
+        title: change.title,
+        emoji: change.emoji,
+        kind: change.kind,
+        clientId: change.listId,
+      });
     case "renameList":
       return convex.mutation(api.mutations.todoLists.rename, {
         listId: change.listId,
@@ -427,6 +495,12 @@ function callMutation(change: TodoChange) {
     case "reorderLists":
       return convex.mutation(api.mutations.todoLists.reorder, {
         listIds: change.listIds,
+      });
+    case "createSection":
+      return convex.mutation(api.mutations.todoSections.create, {
+        listId: change.listId,
+        title: change.title,
+        clientId: change.sectionId,
       });
     case "renameSection":
       return convex.mutation(api.mutations.todoSections.rename, {
@@ -447,7 +521,7 @@ function handleRefusal(change: TodoChange, error: unknown) {
   const isGone = key != null && GONE_ERRORS.has(key);
 
   if (
-    isCreate(change) ||
+    getCreatedId(change) ||
     ((change.type === "note" || change.type === "recipe") && !isGone)
   ) {
     const latest = useOfflineStore

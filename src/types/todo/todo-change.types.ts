@@ -4,6 +4,7 @@ import type { FunctionArgs, FunctionReference } from "convex/server";
 
 import type {
   TodoListItem,
+  TodoListKind,
   TodoListSummary,
   TodoNoteContent,
   TodoRepositionArgs,
@@ -12,8 +13,8 @@ import type {
 } from "@/types/todo/todo.types";
 
 /**
- * A change kept on the device until the server has it. `todoId` is a server ID
- * or the client ID of a todo or recipe made on this device.
+ * A change kept on the device until the server has it. IDs are server IDs or
+ * client IDs of what was made on this device.
  */
 export type TodoChangeInput =
   | ({ todoId: string } & (
@@ -54,9 +55,22 @@ export type TodoChangeInput =
           targetIndex: number;
         }
     ))
+  | {
+      type: "createList";
+      listId: TodoListSummary["_id"];
+      title: string;
+      emoji?: string;
+      kind: TodoListKind;
+    }
   | { type: "renameList"; listId: TodoListSummary["_id"]; title: string }
   | { type: "setListEmoji"; listId: TodoListSummary["_id"]; emoji: string }
   | { type: "reorderLists"; listIds: TodoListSummary["_id"][] }
+  | {
+      type: "createSection";
+      listId: TodoListSummary["_id"];
+      sectionId: TodoSection["_id"];
+      title: string;
+    }
   | {
       type: "renameSection";
       listId: TodoListSummary["_id"];

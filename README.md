@@ -63,9 +63,9 @@ bun run build
 
 Todos and recipes can be read, added, edited and deleted without a connection,
 also when the app starts offline. So can moving and checking todos, clearing and
-unchecking completed ones, renaming and sorting lists and sections, and adding
-recipe lines to a shopping list. Creating lists and sections, deleting lists,
-retrying a recipe import, invites and account settings still need one.
+unchecking completed ones, creating, renaming and sorting lists and sections, and
+adding recipe lines to a shopping list. Deleting lists, retrying a recipe import,
+invites and account settings still need one.
 
 - `useOfflineQuery` replaces Convex's `useQuery` where data should work offline.
   It keeps the last result in IndexedDB (`src/stores/offline/offline-store.ts`)
@@ -76,13 +76,14 @@ retrying a recipe import, invites and account settings still need one.
 - These changes all go through one queue in local storage, online too
   (`src/lib/todo-sync.ts`). It is sent in order, by one tab at a time.
   `src/utils/todo/todo-changes.ts` applies waiting changes to the saved results.
-- A new todo or recipe gets a client ID on the device. The mutations accept it
-  as `todoId`, and repeating a create returns the first one, so changes can be
-  sent again when an answer got lost.
+- A new todo, recipe, list or section gets a client ID on the device
+  (`convex/shared/clientId.ts`). The mutations accept it in place of the server
+  ID, and repeating a create returns the first one, so changes can be sent again
+  when an answer got lost. Queries for a list start once it has a server ID.
 - The last title to sync wins. A note or recipe that changed elsewhere asks which
-  version to keep. New todos and recipes the server refuses stay visible until
-  they are retried or discarded. A new order of lists or sections is dropped when
-  one was added or removed in the meantime.
+  version to keep. Anything new the server refuses stays visible until it is
+  retried or discarded, and changes that need it wait with it. A new order of
+  lists or sections is dropped when one was added or removed in the meantime.
 - Clearing or unchecking completed todos sends when it was asked for, so todos
   someone else checked after that are left alone.
 - A recipe link added offline is copied by the server after it syncs.

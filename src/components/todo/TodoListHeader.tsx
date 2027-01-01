@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { isClientId } from "@convex/shared/clientId";
 import { normalizeTodoTitle } from "@convex/shared/todo";
 import { useMutation } from "convex/react";
 import { Ellipsis, Pencil, Trash2 } from "lucide-react";
@@ -178,7 +179,7 @@ export function TodoListHeader({ list, onDeleted }: TodoListHeaderProps) {
               type="button"
               variant="ghost"
               size="mobile"
-              disabled={!isOnline}
+              disabled={!isOnline || isClientId(list._id)}
               onClick={confirmDelete}
               className="justify-start text-destructive hover:text-destructive"
             >

@@ -3,12 +3,13 @@ import { useSortable } from "@dnd-kit/react/sortable";
 import { cn } from "@/lib/utils";
 import { useTodoErrorStore } from "@/stores";
 import type { TodoListSummary } from "@/types";
+import { getStableId } from "@/utils";
 
 type SortableTodoListSidebarItemProps = {
   index: number;
   isReorderEnabled: boolean;
   list: TodoListSummary;
-  activeListId: TodoListSummary["_id"] | null;
+  activeListKey: string | null;
   setActiveListId: (listId: TodoListSummary["_id"] | null) => void;
   onSelect: () => void;
 };
@@ -17,7 +18,7 @@ export function SortableTodoListSidebarItem({
   index,
   isReorderEnabled,
   list,
-  activeListId,
+  activeListKey,
   setActiveListId,
   onSelect,
 }: SortableTodoListSidebarItemProps) {
@@ -25,11 +26,11 @@ export function SortableTodoListSidebarItem({
     (state) => state.clearErrorMessage,
   );
   const { ref, handleRef, isDragging } = useSortable({
-    id: list._id,
+    id: getStableId(list),
     index,
     disabled: !isReorderEnabled,
   });
-  const isActive = list._id === activeListId;
+  const isActive = getStableId(list) === activeListKey;
 
   return (
     <li

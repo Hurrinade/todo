@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import type { TodoListItem } from "@/types";
-import { getTodoKey, getTodoTitleText } from "@/utils";
+import { getStableId, getTodoTitleText } from "@/utils";
 
 export type TodoTaskItemProps = {
   todo: TodoListItem;
@@ -89,7 +89,7 @@ export function TodoTaskItem({
         <button
           type="button"
           onClick={() => {
-            void navigate(`/home/todos/${getTodoKey(todo)}`, {
+            void navigate(`/home/todos/${getStableId(todo)}`, {
               state: { selectedListId: todo.listId },
             });
           }}

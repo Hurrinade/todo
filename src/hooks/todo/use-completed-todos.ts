@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { isClientId } from "@convex/shared/clientId";
 import { usePaginatedQuery } from "convex/react";
 import { useCallback, useMemo } from "react";
 
@@ -17,13 +18,15 @@ export function useCompletedTodos(
   listId: TodoListItem["listId"],
   enabled = true,
 ) {
+  // The server has nothing for a list it does not know yet.
+  const isNewList = isClientId(listId);
   const {
     results: loadedTodos,
     status,
     loadMore,
   } = usePaginatedQuery(
     api.queries.todos.listCompleted,
-    enabled ? { listId } : "skip",
+    enabled && !isNewList ? { listId } : "skip",
     { initialNumItems: COMPLETED_TODO_PAGE_SIZE },
   );
   const savedResults = useOfflineStore((state) => state.results);
@@ -40,5 +43,9 @@ export function useCompletedTodos(
     loadMore(COMPLETED_TODO_PAGE_SIZE);
   }, [loadMore]);
 
-  return { results, status, loadMore: loadMoreCompleted };
+  return {
+    results,
+    status: isNewList ? ("Exhausted" as const) : status,
+    loadMore: loadMoreCompleted,
+  };
 }

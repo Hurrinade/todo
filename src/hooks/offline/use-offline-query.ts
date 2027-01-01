@@ -1,3 +1,4 @@
+import { isClientId } from "@convex/shared/clientId";
 import type {
   FunctionArgs,
   FunctionReference,
@@ -22,7 +23,11 @@ export function useOfflineQuery<Query extends FunctionReference<"query">>(
 ): FunctionReturnType<Query> | undefined {
   const key = args === "skip" ? undefined : getResultKey(query, args);
   const watch = useMemo(
-    () => (args === "skip" ? watchNothing : () => watchResult(query, args)),
+    () =>
+      // The server knows nothing yet about the content of a list made offline.
+      args === "skip" || ("listId" in args && isClientId(String(args.listId)))
+        ? watchNothing
+        : () => watchResult(query, args),
     // The key stands for the query and its arguments.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],

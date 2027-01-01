@@ -1,5 +1,6 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { isClientId } from "@convex/shared/clientId";
 import { Users } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useState } from "react";
@@ -38,6 +39,8 @@ export function TodoListMembersPopover({
           variant="ghost"
           size="mobile"
           type="button"
+          // The server does not know a list made offline yet.
+          disabled={isClientId(listId)}
           className={
             showLabel
               ? "w-full justify-start"

@@ -8,11 +8,11 @@ import {
   requireAppUserId,
   requireListAccess,
 } from "../shared/auth";
+import { findTodo, resolveSectionId } from "../shared/clientId";
 import { appError, notFoundError, requireId } from "../shared/errors";
 import {
   findCreatedTodo,
   findRecipe,
-  findTodo,
   getTodoRecord,
   requireTodo,
 } from "../shared/todoRecord";
@@ -37,10 +37,10 @@ import {
 } from "../shared/todo";
 
 // The app queues todo changes on the device and sends them later, so the public
-// mutations here can be repeated and take a client ID as `todoId`.
+// mutations here can be repeated and take client IDs.
 export const create = mutation({
   args: {
-    listId: v.id("todoLists"),
+    listId: v.string(),
     title: todoTitleContentValidator,
     // Repeating a create with the same client ID returns the first todo.
     // Versions of the app before offline mode omit it.
@@ -54,7 +54,10 @@ export const create = mutation({
       return saved._id;
     }
 
-    const [todoId] = await createTodosForUser(ctx, userId, [args]);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
+    const [todoId] = await createTodosForUser(ctx, userId, [
+      { ...args, listId },
+    ]);
 
     return todoId;
   },
@@ -70,7 +73,7 @@ export const createFromRecipe = mutation({
     // Also takes the client ID of the todo of a recipe made offline.
     recipeId: v.string(),
     ingredient: v.string(),
-    listId: v.id("todoLists"),
+    listId: v.string(),
     title: v.string(),
     clientId: v.optional(v.string()),
   },
@@ -84,7 +87,7 @@ export const createFromRecipe = mutation({
 
     // Check the target list before looking for an existing link, so the
     // answer never reveals what is on a list the caller cannot open.
-    await requireListAccess(ctx, args.listId, userId);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
     const recipe = await findRecipe(ctx, args.recipeId);
     const canLink =
       recipe !== null &&
@@ -100,7 +103,7 @@ export const createFromRecipe = mutation({
         .collect();
       const existing = linkedTodos.find(
         (todo) =>
-          todo.listId === args.listId &&
+          todo.listId === listId &&
           todo.fromRecipe?.ingredient === args.ingredient,
       );
 
@@ -111,7 +114,7 @@ export const createFromRecipe = mutation({
 
     const [todoId] = await createTodosForUser(ctx, userId, [
       {
-        listId: args.listId,
+        listId,
         title: createTodoTitleContent(args.title),
         fromRecipe: canLink
           ? { recipeId: recipe._id, ingredient: args.ingredient }
@@ -391,18 +394,25 @@ export const reposition = mutation({
 export const move = mutation({
   args: {
     todoId: v.string(),
-    targetSectionId: v.id("todoSections"),
+    targetSectionId: v.string(),
     targetIndex: v.number(),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    const todo = await requireTodo(ctx, args.todoId);
+    const [todo, targetSectionId] = await Promise.all([
+      requireTodo(ctx, args.todoId),
+      resolveSectionId(ctx, args.targetSectionId),
+    ]);
+
+    if (!targetSectionId) {
+      throw notFoundError("todoSections");
+    }
 
     await moveTodoForUser(
       ctx,
       userId,
       todo._id,
-      args.targetSectionId,
+      targetSectionId,
       args.targetIndex,
     );
   },
@@ -427,7 +437,7 @@ export const moveToSectionEndForUser = internalMutation({
 });
 
 const completedTodosArgs = {
-  listId: v.id("todoLists"),
+  listId: v.string(),
   // When the person asked for it, by their clock. Offline that can be hours
   // before it arrives. Older versions of the app omit it, which means now.
   requestedAt: v.optional(v.number()),
@@ -459,13 +469,12 @@ async function finishCompletedTodos(
   ctx: MutationCtx,
   action: "clear" | "uncheck",
   {
-    listId,
     requestedAt = Infinity,
     todoIds = [],
+    ...args
   }: ObjectType<typeof completedTodosArgs>,
 ) {
-  const userId = await requireAppUserId(ctx);
-  await requireListAccess(ctx, listId, userId);
+  const { listId } = await requireListAccess(ctx, args.listId);
   const completedBefore = Math.min(
     Date.now(),
     requestedAt + CLOCK_TOLERANCE_MS,

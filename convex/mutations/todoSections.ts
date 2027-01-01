@@ -7,18 +7,35 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import { requireAppUserId, requireListAccess } from "../shared/auth";
+import { requireClientId, resolveSectionId } from "../shared/clientId";
 import { appError, notFoundError, requireId } from "../shared/errors";
 import { normalizeSectionTitle } from "../shared/todo";
 
+// The app queues section changes on the device and sends them later, so the
+// public mutations here can be repeated and take client IDs.
 export const create = mutation({
   args: {
-    listId: v.id("todoLists"),
+    listId: v.string(),
     title: v.string(),
+    // Repeating a create with the same client ID returns the first section.
+    // Older versions of the app omit it.
+    clientId: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { clientId, ...args }) => {
     const userId = await requireAppUserId(ctx);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
 
-    return createTodoSection(ctx, userId, args.listId, args.title);
+    if (clientId !== undefined) {
+      const savedId = await resolveSectionId(ctx, requireClientId(clientId));
+      const saved = savedId && (await ctx.db.get(savedId));
+
+      if (saved) {
+        await requireListAccess(ctx, saved.listId, userId);
+        return saved._id;
+      }
+    }
+
+    return createTodoSection(ctx, userId, listId, args.title, clientId);
   },
 });
 
@@ -39,13 +56,18 @@ export const createForUser = internalMutation({
 
 export const rename = mutation({
   args: {
-    sectionId: v.id("todoSections"),
+    sectionId: v.string(),
     title: v.string(),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
+    const sectionId = await resolveSectionId(ctx, args.sectionId);
 
-    await renameTodoSection(ctx, userId, args.sectionId, args.title);
+    if (!sectionId) {
+      throw notFoundError("todoSections");
+    }
+
+    await renameTodoSection(ctx, userId, sectionId, args.title);
   },
 });
 
@@ -67,19 +89,27 @@ export const renameForUser = internalMutation({
 
 export const reorder = mutation({
   args: {
-    listId: v.id("todoLists"),
-    sectionIds: v.array(v.id("todoSections")),
+    listId: v.string(),
+    sectionIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireAppUserId(ctx);
-    await requireListAccess(ctx, args.listId, userId);
+    const { listId } = await requireListAccess(ctx, args.listId, userId);
+    const orderedIds = await Promise.all(
+      args.sectionIds.map((id) => resolveSectionId(ctx, id)),
+    );
 
     const sections = await ctx.db
       .query("todoSections")
-      .withIndex("by_list_id", (q) => q.eq("listId", args.listId))
+      .withIndex("by_list_id", (q) => q.eq("listId", listId))
       .collect();
 
-    if (sections.length !== args.sectionIds.length) {
+    const sectionIds = orderedIds.filter((id) => id !== null);
+
+    if (
+      sections.length !== orderedIds.length ||
+      sectionIds.length !== orderedIds.length
+    ) {
       throw appError(
         "conflict",
         "Section order is out of date.",
@@ -87,10 +117,10 @@ export const reorder = mutation({
       );
     }
 
-    const sectionIds = new Set(sections.map((section) => section._id));
+    const knownIds = new Set(sections.map((section) => section._id));
 
-    for (const sectionId of args.sectionIds) {
-      if (!sectionIds.has(sectionId)) {
+    for (const sectionId of sectionIds) {
+      if (!knownIds.has(sectionId)) {
         throw appError(
           "invalid_input",
           "Section order contains an invalid item.",
@@ -101,14 +131,14 @@ export const reorder = mutation({
     const now = Date.now();
 
     await Promise.all(
-      args.sectionIds.map((sectionId, index) =>
+      sectionIds.map((sectionId, index) =>
         ctx.db.patch(sectionId, {
           order: index,
           updatedAt: now,
         }),
       ),
     );
-    await ctx.db.patch(args.listId, {
+    await ctx.db.patch(listId, {
       updatedAt: now,
     });
   },
@@ -119,6 +149,7 @@ async function createTodoSection(
   userId: string,
   listId: Id<"todoLists">,
   title: string,
+  clientId?: string,
 ) {
   await requireListAccess(ctx, listId, userId);
 
@@ -148,6 +179,7 @@ async function createTodoSection(
     order: nextOrder,
     isDefault: false,
     updatedAt: now,
+    clientId,
   });
 
   await ctx.db.patch(listId, { updatedAt: now });

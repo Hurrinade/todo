@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
 import { getRecipeLinkLabel, normalizeRecipeUrl } from "@convex/shared/recipe";
-import { createClientTodoId } from "@convex/shared/todo";
+import { createClientId } from "@convex/shared/clientId";
 import { ChefHat } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -33,7 +33,7 @@ export default function ShareRecipe() {
     if (sharedUrl) {
       queueChange({
         type: "createRecipe",
-        todoId: createClientTodoId(),
+        todoId: createClientId<"todos">(),
         listId,
         title: getRecipeLinkLabel(sharedUrl),
         sourceUrl: sharedUrl,

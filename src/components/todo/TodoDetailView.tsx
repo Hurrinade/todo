@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks";
 import { cn } from "@/lib/utils";
 import type { TodoDetailViewProps } from "@/types";
-import { getTodoKey } from "@/utils";
+import { getStableId } from "@/utils";
 
 export function TodoDetailView({
   detail,
@@ -87,7 +87,7 @@ export function TodoDetailView({
 
         <section className="flex min-w-0 flex-1 flex-col gap-8 px-1 py-2 sm:px-2">
           <TodoDetailTitle
-            key={`${getTodoKey(todo)}-${JSON.stringify(todo.title)}`}
+            key={`${getStableId(todo)}-${JSON.stringify(todo.title)}`}
             todo={todo}
             onRenameTodo={onRenameTodo}
           />
@@ -100,7 +100,7 @@ export function TodoDetailView({
               {t.todos.note}
             </label>
             <TodoNoteEditor
-              key={getTodoKey(todo)}
+              key={getStableId(todo)}
               todo={todo}
               noteDrafts={noteDrafts}
             />

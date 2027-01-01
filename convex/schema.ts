@@ -74,15 +74,23 @@ export default defineSchema({
     completedTodoCount: v.number(),
     memberCount: v.number(),
     updatedAt: v.number(),
-  }).index("by_user_id", ["userId"]),
+    // The ID the app gave the list before it reached the server.
+    clientId: v.optional(v.string()),
+  })
+    .index("by_user_id", ["userId"])
+    .index("by_client_id", ["clientId"]),
   todoSections: defineTable({
     listId: v.id("todoLists"),
     title: v.string(),
     order: v.optional(v.number()),
     isDefault: v.boolean(),
     updatedAt: v.number(),
+    // The ID the app gave the section before it reached the server. Default
+    // sections have the one of their list.
+    clientId: v.optional(v.string()),
   })
     .index("by_list_id", ["listId"])
+    .index("by_client_id", ["clientId"])
     .index("by_list_id_and_default", ["listId", "isDefault"]),
   todoListUsers: defineTable({
     listId: v.id("todoLists"),
